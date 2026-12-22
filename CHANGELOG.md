@@ -1,0 +1,48 @@
+# Changelog
+
+What changed, newest first. A project that has copied `scripts/` and `tests/` reads this
+between its tag and the new one (see `ADOPT.md`). Entries that touch what a comparison
+ignores, or how a secret is read, are marked **read the diff**.
+
+## Unreleased
+
+No release has been tagged yet. Everything below is on the main branch.
+
+### 2026-12-22: Cloudflare Logpush, the lessons, adoption
+
+- Added `scripts/logpush-apply.sh` (`plan`, `apply`, `pause JOB`, `resume JOB`),
+  `scripts/logpush-validate.sh` and `scripts/lib/backend_logpush.py`, with
+  `examples/config/logpush/jobs.json`. **Read the diff:** the Cloudflare API token is typed at
+  the keyboard; the account id and each job's ingest token are read from the environment;
+  the destination's key is sent and never read back, compared or printed.
+- A Logpush job is created paused. Plan and apply never change whether a job sends; `pause`
+  and `resume` do, on one managed job.
+- Logpush refusals: a job the file does not name; a job that would be repointed to Datadog;
+  a changed dataset; a job past the account's jobs-per-dataset limit; a file the validator
+  fails. Fields that can carry visitors' details are refused unless the job accepts them.
+- Added a second worked example, `examples/daily-checker/`: a job that runs once a day, with
+  a missed-day monitor, a failed-item monitor and a result-per-item dashboard, for Axiom and
+  Datadog.
+- The README now leads with the lessons, each checked against the vendor's documentation on
+  2026-12-22 and marked confirmed, changed or not confirmed.
+- Added `ADOPT.md`, this file and `THIRD-PARTY.md`. The stored Axiom dashboard schema is
+  under the MIT licence of Axiom's documentation repository, not CC0.
+- CI now runs the Datadog and Logpush validators beside the Axiom one.
+- Fixed: a name in `sources.json`, or a generated Datadog monitor's index, that ended in a
+  line break passed the validator. The name patterns of all three backends now end at the
+  true end of the text.
+
+### 2026-12-22: Datadog
+
+- Added the Datadog backend on the same engine: `scripts/datadog-apply.sh`,
+  `scripts/datadog-validate.sh`, `scripts/lib/backend_datadog.py`, and the `datadog/` files
+  of the example config.
+- Every object the scripts create carries the mark `managed-by:monitoring-as-code`; an
+  object without it is never matched or changed.
+- One generated silence monitor per source.
+
+### 2026-12-22: Axiom
+
+- First version: the plan/apply engine, the HTTP client that cannot delete, the Axiom
+  backend, the offline validator with Axiom's published dashboard schema, the example
+  config, and tests against a simulated API with negative controls.

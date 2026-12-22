@@ -1,0 +1,11 @@
+{
+  "dataset": "checker-results",
+  "sourceField": "source",
+  "windowMinutes": 1500,
+  "sources": [
+    {
+      "name": "domain-checker",
+      "expectedLines": 3
+    }
+  ]
+}

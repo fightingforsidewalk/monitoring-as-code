@@ -1,0 +1,25 @@
+[
+  {
+    "name": "missed-day",
+    "type": "log alert",
+    "queryFrom": "sources",
+    "message": "The checker reported under half of its items in the last 25 hours, or none: the daily run did not happen, or stopped part-way. {{NOTIFY}}",
+    "options": {
+      "evaluation_delay": 300,
+      "on_missing_data": "show_and_notify_no_data"
+    }
+  },
+  {
+    "name": "failed-item",
+    "type": "log alert",
+    "query": "logs(\"@source:domain-checker -@result:ok\").index(\"*\").rollup(\"count\").by(\"@item\").last(\"15m\") > 0",
+    "message": "The checker reported this item as anything but ok. {{NOTIFY}}",
+    "options": {
+      "thresholds": {
+        "critical": 0
+      },
+      "evaluation_delay": 300,
+      "enable_logs_sample": true
+    }
+  }
+]

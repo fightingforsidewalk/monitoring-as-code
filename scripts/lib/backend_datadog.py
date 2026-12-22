@@ -76,9 +76,9 @@ ECHOED = {
 }
 
 MIN_EVALUATION_DELAY = 300  # seconds
-SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SAFE_FACET = re.compile(r"^@?[A-Za-z_][A-Za-z0-9_.]*$")
-SAFE_INDEX = re.compile(r"^(\*|[A-Za-z0-9][A-Za-z0-9_-]*)$")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+SAFE_FACET = re.compile(r"^@?[A-Za-z_][A-Za-z0-9_.]*\Z")
+SAFE_INDEX = re.compile(r"^(\*|[A-Za-z0-9][A-Za-z0-9_-]*)\Z")
 
 
 def headers(secrets):

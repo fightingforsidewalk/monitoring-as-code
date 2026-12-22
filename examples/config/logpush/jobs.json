@@ -1,0 +1,84 @@
+{
+  "jobsPerDataset": 4,
+  "jobs": [
+    {
+      "name": "service-logs-to-axiom",
+      "dataset": "workers_trace_events",
+      "destination": {
+        "kind": "https",
+        "host": "api.axiom.co",
+        "path": "/v1/datasets/service-logs/ingest",
+        "params": {
+          "timestamp-field": "EventTimestampMs"
+        },
+        "headers": {
+          "Content-Type": "application/x-ndjson"
+        },
+        "tokenEnv": "AXIOM_INGEST_TOKEN"
+      },
+      "filter": {
+        "where": {
+          "key": "ScriptName",
+          "operator": "eq",
+          "value": "service-a"
+        }
+      },
+      "output_options": {
+        "field_names": [
+          "Entrypoint",
+          "EventTimestampMs",
+          "EventType",
+          "Logs",
+          "Outcome",
+          "ScriptName",
+          "ScriptVersion"
+        ],
+        "timestamp_format": "rfc3339"
+      }
+    },
+    {
+      "name": "service-logs-to-datadog",
+      "dataset": "workers_trace_events",
+      "destination": {
+        "kind": "datadog",
+        "host": "http-intake.logs.datadoghq.com",
+        "path": "/api/v2/logs",
+        "params": {
+          "ddsource": "cloudflare",
+          "service": "service-a",
+          "host": "workers",
+          "ddtags": "env:example"
+        },
+        "tokenEnv": "DATADOG_INGEST_KEY"
+      },
+      "filter": {
+        "where": {
+          "and": [
+            {
+              "key": "ScriptName",
+              "operator": "eq",
+              "value": "service-a"
+            },
+            {
+              "key": "EventType",
+              "operator": "eq",
+              "value": "scheduled"
+            }
+          ]
+        }
+      },
+      "output_options": {
+        "field_names": [
+          "Entrypoint",
+          "EventTimestampMs",
+          "EventType",
+          "Logs",
+          "Outcome",
+          "ScriptName",
+          "ScriptVersion"
+        ],
+        "timestamp_format": "rfc3339"
+      }
+    }
+  ]
+}

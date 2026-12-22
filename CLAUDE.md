@@ -27,22 +27,25 @@ containers, images, packages, processes or anything else on the machine.
 ## Stack overview
 
 Bash and the Python standard library (`python3`), with nothing to install and no third-party
-package. No hosting, no database, no build. The one external API is Axiom's REST API, and it
-is reached only when a human runs `scripts/axiom-apply.sh` at their own keyboard with a
-management token. The tests reach nothing but a simulated Axiom API on the same machine.
+package. No hosting, no database, no build. Three external APIs: Axiom's, Datadog's and
+Cloudflare's (Logpush jobs only). Each is reached only when a human runs that service's
+`scripts/*-apply.sh` at their own keyboard with their own credentials. The tests reach
+nothing but simulated APIs on the same machine.
 
 **Deploy targets and what "pushed" means:** there is no deploy target. A push to `main`
-starts the `tests` workflow and nothing else. Running `plan` or `apply` against a live
-organisation is the human's act alone: no session here ever does it, asks for a token, or
+starts the `tests` workflow and nothing else. Running `plan`, `apply`, `pause` or `resume`
+against a live account is the human's act alone: no session here ever does it, asks for a token, or
 lists it as a step.
 
 ## Commands
 
 The real commands, exactly as CI runs them:
-- validator: `scripts/axiom-validate.sh --config examples/config` — offline; prints one `ok`
+- validators, one per service: `scripts/axiom-validate.sh --config examples/config`,
+  `scripts/datadog-validate.sh --config examples/config` and
+  `scripts/logpush-validate.sh --config examples/config` — offline; each prints one `ok`
   line and exits 0, or one `FAIL` line per finding and exits 1
-- tests: `python3 -m unittest discover -s tests -v` — 50 tests as of 2026-12-22, run against
-  the simulated API; the negative controls are tests in the same run
+- tests: `python3 -m unittest discover -s tests -v` — 174 tests as of 2026-12-22, run
+  against the simulated APIs; the negative controls are tests in the same run
 - **There is no build, no type checker and no linter.** No criterion ever names one.
 - **A failed gate is not rerun without the human's word.** If your own new code is the
   cause, fix it and say so; the rerun still waits.
@@ -58,32 +61,50 @@ The real commands, exactly as CI runs them:
   the comparison ignores (`ECHOED`, those and only those), the generated silence query, and
   the Axiom validation rules. A second service is a second `backend_<name>.py`, and nothing
   else in `scripts/lib/` changes for it.
-- `scripts/axiom-apply.sh` — **core.** Reads the two secrets at the keyboard and passes them
-  to one command.
+- `scripts/lib/backend_datadog.py` — **core.** The same for Datadog: the managed mark that
+  is its identity, its `ECHOED` fields, the generated silence monitors, its rules.
+- `scripts/lib/backend_logpush.py` — **core.** The same for Cloudflare Logpush jobs, and the
+  one backend with a command of its own (`main`: plan, apply, pause, resume). It composes a
+  job's destination with the key from the environment; the key is write-only (`KEY_PARAM`),
+  and what the comparison ignores is `ECHOED`, `OUTPUT_DEFAULTS` and `BATCH_FIELDS`.
+- `scripts/axiom-apply.sh`, `scripts/datadog-apply.sh`, `scripts/logpush-apply.sh` —
+  **core.** Each reads its secrets at the keyboard (Logpush: the API token at the keyboard,
+  the account id and ingest tokens from the environment) and passes them to one command.
 - `scripts/lib/checks.py`, `scripts/lib/schema.py` — the offline validator's generic rules
   and the JSON Schema checker it uses on the dashboard.
-- `tests/simulated_axiom.py` — the simulated Axiom API the tests run against.
-- `examples/config/` — the example config. Everything project-specific lives in a config
-  directory passed as `--config`; scripts and tests stay generic.
+- `tests/simulated_axiom.py`, `tests/simulated_datadog.py`, `tests/simulated_cloudflare.py`
+  — the simulated APIs the tests run against. `tests/control_runner*.py` switch one
+  safeguard off for a negative control; the scripts themselves have no such switch.
+- `examples/config/`, `examples/daily-checker/` — the example configs. Everything
+  project-specific lives in a config directory passed as `--config`; scripts and tests stay
+  generic.
 
 A change to a file marked core is called out separately in every handback.
 
 ## What stops for review
 
 A change to any of the following is prepared, shown and left uncommitted until the human
-approves: anything on the path the secrets travel (`scripts/axiom-apply.sh`, and in
-`scripts/lib/engine.py` the reading of secrets and the scrubbing of output); the HTTP client
-`scripts/lib/transport.py`, above all any change to the methods it sends; the list of ignored
-fields in a backend; CI workflows and the updater's configuration under `.github/`; and
+approves: anything on the path the secrets travel (the three `scripts/*-apply.sh`; in
+`scripts/lib/engine.py` the reading of secrets and the scrubbing of output; in
+`scripts/lib/backend_logpush.py` its `main` and the composing of a destination); the HTTP
+client `scripts/lib/transport.py`, above all any change to the methods it sends; the list of
+ignored fields in a backend, and for Logpush the write-only key; CI workflows and the updater's configuration under `.github/`; and
 anything that would let a script delete.
 Where this file says a change stops for review, it wins over an instruction to commit.
 
 ## Sources of truth
 
-- **`README.md`**: what the repository is and where things are. There is no other docs
-  folder.
-- **Axiom's API reference** (https://axiom.co/docs/restapi/introduction): every path, field
-  and header in a backend is confirmed against the current reference, never from memory.
+- **`README.md`**: the lessons, each with its status against the vendor's documentation and
+  the date checked; what the repository is and where things are. **`ADOPT.md`**: how a
+  project takes this into its own repository. **`CHANGELOG.md`**: what changed. There is no
+  other docs folder.
+- **The vendors' references**: Axiom's (https://axiom.co/docs/restapi/introduction),
+  Datadog's (https://docs.datadoghq.com/api/latest/) and Cloudflare's Logpush documentation
+  (https://developers.cloudflare.com/logs/logpush/). Every path, field and header in a
+  backend is confirmed against the current reference, never from memory.
+- **A lesson in the README is never asserted past its status.** One the documentation does
+  not confirm says "not confirmed in the documentation as of <date>"; a point from the
+  Datadog trial keeps its own mark (observed, read, inferred, not done).
 - Work arrives as numbered boxes. **Never mint a number** — the human issues them.
 - **When the docs and anyone's memory conflict, the docs win.**
 
@@ -148,8 +169,8 @@ removes them.
   touched, the absence of the warning — never the exit code. No step in this repo
   warns instead of failing: the validator and the tests exit non-zero on any finding.
 - **NEVER REPRODUCE A SECRET.** Not in chat, not in a file, not in a handback, not in a log line
-  you paste back. Secrets are named by where they live — the management token and the alert address
-  exist only at the human's keyboard, and CI holds no secret — never by
+  you paste back. Secrets are named by where they live — the tokens, keys, account id and alert address
+  exist only at the human's keyboard and in their environment, and CI holds no secret — never by
   value. If one appears in output you are about to quote, redact it and say that you did. A
   value printed once is a value to rotate, and saying so is far cheaper than the rotation.
 - **A FINDING IS COUNTED, NEVER QUOTED.** When a task looks for a path, a name or a secret,
@@ -195,14 +216,14 @@ removes them.
 - **A WARNING IS PLACED WHERE THE MISTAKE IS MADE**, not where the incident was filed. A
   hazard recorded in a changelog will be re-tripped by whoever reaches the command; the rule
   goes next to the command.
-- **NO SESSION TOUCHES A LIVE API.** Tests run against the simulated API only. A task that
-  seems to need a live Axiom organisation is a stop-and-ask. (2026-12-22, from the first box.)
+- **NO SESSION TOUCHES A LIVE API.** Tests run against the simulated APIs only. A task that
+  seems to need a live Axiom, Datadog or Cloudflare account is a stop-and-ask. (2026-12-22, from the first box.)
 - **THE TEST SERVERS ARE "SIMULATED" APIS.** In public text, code and commit messages that is
   the only word used for them. (The owner's word choice, 2026-12-21.)
 - **NOTHING DELETES.** No script, client or test helper gains a way to delete a live object.
   An object the files no longer name is listed as unmanaged and left alone.
 - **NO SECRET-SHAPED TEXT IN THE TREE.** No email address, token, long hex string, real
-  dataset name, organisation id, personal or company name, or machine path enters a file or a
+  dataset name, organisation or account id, personal or company name, or machine path enters a file or a
   commit message. A test that needs something shaped like one builds it at run time.
 - **SHIP-CHECK BEFORE THE HANDBACK.** Any change that ships executable code runs the
   check in `.claude/skills/ship-check/SKILL.md` on the final tree, and the handback states
@@ -263,8 +284,8 @@ Line notes, where the shape is not self-evident:
 - **Git** is a two-part claim: the hash, *and* that you saw it on the remote. Not pushed →
   say NOT pushed, and why.
 - **Deploy** states what the push sets in motion and, separately, what you can and cannot
-  observe from a CLI seat. No live Axiom organisation is reachable from a session, and none
-  may be reached: say so rather than implying a check. Never list a routine deploy as a step.
+  observe from a CLI seat. No live Axiom, Datadog or Cloudflare account is reachable from a
+  session, and none may be reached: say so rather than implying a check. Never list a routine deploy as a step.
 - **Verified** is a layer claim. Name the layer you actually reached and stop there.
 - **NOT verified** says plainly what was not checked.
 - **Next** is what the human needs to do. A command for the human is written for the shell

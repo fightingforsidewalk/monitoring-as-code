@@ -1,4 +1,4 @@
-"""Generic plan/apply engine for monitoring kept as plain files.
+"""Generic plan/apply engine for monitoring kept as code in JSON files.
 
 The engine knows nothing about any one monitoring service. A backend module
 (backend_<name>.py, next to this file) declares its kinds of object in apply

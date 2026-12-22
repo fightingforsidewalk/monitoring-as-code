@@ -1,0 +1,19 @@
+[
+  {
+    "name": "checker-results",
+    "is_enabled": true,
+    "filter": {
+      "query": "@source:domain-checker"
+    },
+    "processors": [
+      {
+        "type": "date-remapper",
+        "name": "Take each result's own time",
+        "is_enabled": true,
+        "sources": [
+          "timestamp"
+        ]
+      }
+    ]
+  }
+]

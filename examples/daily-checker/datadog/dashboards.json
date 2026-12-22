@@ -1,0 +1,89 @@
+[
+  {
+    "title": "Daily checker",
+    "description": "Results per item, the missed-day and failed-item monitors.",
+    "layout_type": "ordered",
+    "widgets": [
+      {
+        "definition": {
+          "type": "query_table",
+          "title": "Results per item",
+          "requests": [
+            {
+              "response_format": "scalar",
+              "queries": [
+                {
+                  "name": "results",
+                  "data_source": "logs",
+                  "indexes": [
+                    "*"
+                  ],
+                  "search": {
+                    "query": "@source:domain-checker"
+                  },
+                  "compute": {
+                    "aggregation": "count"
+                  },
+                  "group_by": [
+                    {
+                      "facet": "@item",
+                      "limit": 50,
+                      "sort": {
+                        "aggregation": "count",
+                        "order": "desc"
+                      }
+                    },
+                    {
+                      "facet": "@result",
+                      "limit": 5,
+                      "sort": {
+                        "aggregation": "count",
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "formulas": [
+                {
+                  "formula": "results"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "definition": {
+          "type": "alert_graph",
+          "title": "Missed day",
+          "alert_id": "{{MONITOR_ID:missed-day: domain-checker}}",
+          "viz_type": "timeseries"
+        }
+      },
+      {
+        "definition": {
+          "type": "alert_graph",
+          "title": "Failed item",
+          "alert_id": "{{MONITOR_ID:failed-item}}",
+          "viz_type": "timeseries"
+        }
+      },
+      {
+        "definition": {
+          "type": "log_stream",
+          "title": "Items that failed",
+          "query": "@source:domain-checker -@result:ok",
+          "indexes": [],
+          "columns": [
+            "@item",
+            "@result"
+          ],
+          "show_date_column": true,
+          "show_message_column": true,
+          "message_display": "inline"
+        }
+      }
+    ]
+  }
+]

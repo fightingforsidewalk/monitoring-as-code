@@ -1,0 +1,7 @@
+[
+  {
+    "name": "checker-failures",
+    "description": "Items the checker reported as anything but ok, with readable columns.",
+    "aplQuery": "['checker-results'] | where isnotempty(result) and result != \"ok\" | project _time, source, item, result, detail"
+  }
+]

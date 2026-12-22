@@ -54,8 +54,8 @@ ECHOED = {
 
 SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "axiom-dashboard.schema.json")
-SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SAFE_FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
+SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+SAFE_FIELD = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*\Z")
 
 
 def headers(secrets):

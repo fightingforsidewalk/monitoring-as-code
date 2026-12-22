@@ -1,0 +1,58 @@
+{
+  "name": "Daily checker",
+  "owner": "X-AXIOM-EVERYONE",
+  "description": "Latest result per item, results per day, and the items that failed.",
+  "schemaVersion": 2,
+  "refreshTime": 300,
+  "timeWindowStart": "qr-now-7d",
+  "timeWindowEnd": "qr-now",
+  "charts": [
+    {
+      "id": "status-per-item",
+      "type": "Table",
+      "name": "Latest result per item",
+      "query": {
+        "apl": "['checker-results'] | summarize arg_max(_time, result, detail) by item"
+      }
+    },
+    {
+      "id": "results-per-day",
+      "type": "TimeSeries",
+      "name": "Results per day",
+      "query": {
+        "apl": "['checker-results'] | summarize count() by bin(_time, 1d), result"
+      }
+    },
+    {
+      "id": "failures",
+      "type": "LogStream",
+      "name": "Items that failed",
+      "query": {
+        "apl": "['checker-failures']"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "i": "status-per-item",
+      "x": 0,
+      "y": 0,
+      "w": 6,
+      "h": 8
+    },
+    {
+      "i": "results-per-day",
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 4
+    },
+    {
+      "i": "failures",
+      "x": 6,
+      "y": 4,
+      "w": 6,
+      "h": 4
+    }
+  ]
+}

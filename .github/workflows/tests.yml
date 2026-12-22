@@ -16,7 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate the example config, offline
+      - name: Validate the example config for Axiom, offline
         run: scripts/axiom-validate.sh --config examples/config
-      - name: Run the tests against the simulated API
+      - name: Validate the example config for Datadog, offline
+        run: scripts/datadog-validate.sh --config examples/config
+      - name: Validate the example config for Logpush, offline
+        run: scripts/logpush-validate.sh --config examples/config
+      - name: Run the tests against the simulated APIs
         run: python3 -m unittest discover -s tests -v

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "missed-day",
+    "description": "The checker reported under half of its items in the last 25 hours: the daily run did not happen, or stopped part-way.",
+    "type": "Threshold",
+    "queryFrom": "sources",
+    "operator": "Below",
+    "threshold": 0.5,
+    "intervalMinutes": 60,
+    "alertOnNoData": true,
+    "notifiers": [
+      "team-email"
+    ]
+  },
+  {
+    "name": "failed-item",
+    "description": "The checker reported an item as anything but ok.",
+    "type": "MatchEvent",
+    "aplQuery": "['checker-results'] | where isnotempty(result) and result != \"ok\" | project _time, source, item, result, detail",
+    "intervalMinutes": 1,
+    "rangeMinutes": 1,
+    "notifiers": [
+      "team-email"
+    ]
+  }
+]
