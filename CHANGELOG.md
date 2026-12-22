@@ -4,9 +4,10 @@ What changed, newest first. A project that has copied `scripts/` and `tests/` re
 between its tag and the new one (see `ADOPT.md`). Entries that touch what a comparison
 ignores, or how a secret is read, are marked **read the diff**.
 
-## Unreleased
+## 0.1.0, 2026-12-22
 
-No release has been tagged yet. Everything below is on the main branch.
+The first release. Every backend (Axiom, Datadog and Cloudflare Logpush) is tested against
+simulated APIs only: no live account has run this code.
 
 ### 2026-12-22: Cloudflare Logpush, the lessons, adoption
 
