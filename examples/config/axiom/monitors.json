@@ -1,0 +1,39 @@
+[
+  {
+    "name": "silence",
+    "description": "The quietest source sent under half the lines expected of it.",
+    "type": "Threshold",
+    "queryFrom": "sources",
+    "operator": "Below",
+    "threshold": 0.5,
+    "intervalMinutes": 5,
+    "alertOnNoData": true,
+    "notifiers": [
+      "team-email"
+    ]
+  },
+  {
+    "name": "errors",
+    "description": "Any error-level line, or a failed invocation that carries one of your lines.",
+    "type": "MatchEvent",
+    "aplQuery": "['service-logs'] | where level == \"error\" or (isnotempty(outcome) and outcome != \"ok\") | project _time, source, level, outcome, message",
+    "intervalMinutes": 1,
+    "rangeMinutes": 1,
+    "notifiers": [
+      "team-email"
+    ]
+  },
+  {
+    "name": "promise",
+    "description": "The number your service promises: here, 95 in 100 requests finish within 2000 ms.",
+    "type": "Threshold",
+    "aplQuery": "['service-logs'] | where isnotempty(duration_ms) | summarize slowest = percentile(duration_ms, 95)",
+    "operator": "Above",
+    "threshold": 2000,
+    "intervalMinutes": 5,
+    "rangeMinutes": 10,
+    "notifiers": [
+      "team-email"
+    ]
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "dataset": "service-logs",
+  "sourceField": "source",
+  "windowMinutes": 10,
+  "sources": [
+    {
+      "name": "source-a",
+      "expectedLines": 60
+    },
+    {
+      "name": "source-b",
+      "expectedLines": 10
+    }
+  ]
+}

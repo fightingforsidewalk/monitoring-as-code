@@ -1,0 +1,73 @@
+{
+  "name": "Service overview",
+  "owner": "X-AXIOM-EVERYONE",
+  "description": "Lines by source, latest state, problems, and the number your service promises.",
+  "schemaVersion": 2,
+  "refreshTime": 60,
+  "timeWindowStart": "qr-now-1h",
+  "timeWindowEnd": "qr-now",
+  "charts": [
+    {
+      "id": "lines-per-minute",
+      "type": "TimeSeries",
+      "name": "Lines per minute by source",
+      "query": {
+        "apl": "['service-logs'] | summarize count() by bin(_time, 1m), source"
+      }
+    },
+    {
+      "id": "latest-state",
+      "type": "Table",
+      "name": "Latest line per source",
+      "query": {
+        "apl": "['service-logs'] | summarize arg_max(_time, level, message) by source"
+      }
+    },
+    {
+      "id": "problems",
+      "type": "LogStream",
+      "name": "Warnings and errors",
+      "query": {
+        "apl": "['service-problems']"
+      }
+    },
+    {
+      "id": "promise",
+      "type": "Statistic",
+      "name": "Request time, 95th percentile (ms)",
+      "query": {
+        "apl": "['service-logs'] | where isnotempty(duration_ms) | summarize percentile(duration_ms, 95)"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "i": "lines-per-minute",
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 6
+    },
+    {
+      "i": "promise",
+      "x": 8,
+      "y": 0,
+      "w": 4,
+      "h": 6
+    },
+    {
+      "i": "latest-state",
+      "x": 0,
+      "y": 6,
+      "w": 6,
+      "h": 6
+    },
+    {
+      "i": "problems",
+      "x": 6,
+      "y": 6,
+      "w": 6,
+      "h": 6
+    }
+  ]
+}

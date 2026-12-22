@@ -1,0 +1,6 @@
+[
+  {
+    "name": "service-logs",
+    "description": "Every source's lines, in one dataset."
+  }
+]

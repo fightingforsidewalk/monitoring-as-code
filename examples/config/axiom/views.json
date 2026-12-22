@@ -1,0 +1,7 @@
+[
+  {
+    "name": "service-problems",
+    "description": "Warning and error lines, with readable columns.",
+    "aplQuery": "['service-logs'] | where level in (\"warn\", \"error\") | project _time, source, level, message"
+  }
+]

@@ -1,0 +1,12 @@
+[
+  {
+    "name": "team-email",
+    "properties": {
+      "email": {
+        "emails": [
+          "{{ALERT_ADDRESS}}"
+        ]
+      }
+    }
+  }
+]
