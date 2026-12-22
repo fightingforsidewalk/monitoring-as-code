@@ -1,0 +1,82 @@
+[
+  {
+    "title": "Service overview",
+    "description": "Lines by source, each source's silence monitor, and problems.",
+    "layout_type": "ordered",
+    "widgets": [
+      {
+        "definition": {
+          "type": "timeseries",
+          "title": "Lines by source",
+          "requests": [
+            {
+              "response_format": "timeseries",
+              "display_type": "bars",
+              "queries": [
+                {
+                  "name": "lines",
+                  "data_source": "logs",
+                  "indexes": [
+                    "*"
+                  ],
+                  "search": {
+                    "query": "@source:(source-a OR source-b)"
+                  },
+                  "compute": {
+                    "aggregation": "count"
+                  },
+                  "group_by": [
+                    {
+                      "facet": "@source",
+                      "limit": 10,
+                      "sort": {
+                        "aggregation": "count",
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "formulas": [
+                {
+                  "formula": "lines"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "definition": {
+          "type": "alert_graph",
+          "title": "Silence: source-a",
+          "alert_id": "{{MONITOR_ID:silence: source-a}}",
+          "viz_type": "timeseries"
+        }
+      },
+      {
+        "definition": {
+          "type": "alert_graph",
+          "title": "Silence: source-b",
+          "alert_id": "{{MONITOR_ID:silence: source-b}}",
+          "viz_type": "timeseries"
+        }
+      },
+      {
+        "definition": {
+          "type": "log_stream",
+          "title": "Warnings and errors",
+          "query": "@source:(source-a OR source-b) status:(warn OR error)",
+          "indexes": [],
+          "columns": [
+            "@source",
+            "status"
+          ],
+          "show_date_column": true,
+          "show_message_column": true,
+          "message_display": "inline"
+        }
+      }
+    ]
+  }
+]

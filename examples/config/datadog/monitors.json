@@ -1,0 +1,25 @@
+[
+  {
+    "name": "silence",
+    "type": "log alert",
+    "queryFrom": "sources",
+    "message": "This source sent under half the lines expected of it, or none. {{NOTIFY}}",
+    "options": {
+      "evaluation_delay": 300,
+      "on_missing_data": "show_and_notify_no_data"
+    }
+  },
+  {
+    "name": "errors",
+    "type": "log alert",
+    "query": "logs(\"@source:(source-a OR source-b) status:error\").index(\"*\").rollup(\"count\").last(\"5m\") > 0",
+    "message": "At least one error-level line arrived. {{NOTIFY}}",
+    "options": {
+      "thresholds": {
+        "critical": 0
+      },
+      "evaluation_delay": 300,
+      "enable_logs_sample": true
+    }
+  }
+]

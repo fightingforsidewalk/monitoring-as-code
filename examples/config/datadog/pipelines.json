@@ -1,0 +1,27 @@
+[
+  {
+    "name": "service-logs",
+    "is_enabled": true,
+    "filter": {
+      "query": "@source:(source-a OR source-b)"
+    },
+    "processors": [
+      {
+        "type": "date-remapper",
+        "name": "Take each record's own time",
+        "is_enabled": true,
+        "sources": [
+          "timestamp"
+        ]
+      },
+      {
+        "type": "status-remapper",
+        "name": "Take each record's level as its status",
+        "is_enabled": true,
+        "sources": [
+          "level"
+        ]
+      }
+    ]
+  }
+]
