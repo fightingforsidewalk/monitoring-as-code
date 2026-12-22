@@ -1,4 +1,4 @@
-"""Plan, apply, pause and resume against the simulated Cloudflare API.
+"""Plan, apply, pause, resume and rekey against the simulated Cloudflare API.
 
 Nothing here leaves this machine.
 """
@@ -10,7 +10,7 @@ import unittest
 
 from helpers import ConfigCopy, object_lines
 from helpers_logpush import (ACCOUNT, API_TOKEN, APPLY, AXIOM_JOB, AXIOM_KEY, DATADOG_JOB,
-                             DATADOG_KEY, OTHER_KEY, SECRETS, run_backend, run_script)
+                             DATADOG_KEY, NEW_KEY, OTHER_KEY, SECRETS, run_backend, run_script)
 from simulated_cloudflare import SimulatedCloudflare
 
 import backend_logpush
@@ -20,6 +20,8 @@ FILE = "logpush/jobs.json"
 JOBS_PATH = "/accounts/%s/logpush/jobs" % ACCOUNT
 TRACE = "workers_trace_events"
 LEFT = "(listed only; nothing is ever deleted)"
+# The environment at a rotation: the rotated job's variable holds its new key.
+INGEST_NEW = {"AXIOM_INGEST_TOKEN": NEW_KEY, "DATADOG_INGEST_KEY": DATADOG_KEY}
 
 
 class WithSimulatedApi(unittest.TestCase):
@@ -151,6 +153,103 @@ def check_empty_ingest_token_is_refused(case, control=None):
     case.assertEqual(case.server.requests, [], "a request was sent without the token")
     case.assertEqual(code, 2, out)
     case.assertIn("DATADOG_INGEST_KEY is empty; nothing was sent", out)
+
+
+def check_rekey_sends_only_the_destination(case, control=None):
+    """One request, to the named job, holding its destination with the new key and no more."""
+    case.run_ok("apply")
+    case.run_ok("resume", AXIOM_JOB)
+    before = copy.deepcopy(case.server.jobs)
+    start = len(case.server.requests)
+    code, out = run_backend(case.url, "rekey", AXIOM_JOB, control=control,
+                            ingest={"AXIOM_INGEST_TOKEN": NEW_KEY})
+    case.assertEqual(code, 0, out)
+    sent = case.server.requests[start:]
+    job_path = "%s/%d" % (JOBS_PATH, case.server.job(AXIOM_JOB)["id"])
+    case.assertEqual([(r["method"], r["path"]) for r in sent],
+                     [("GET", JOBS_PATH), ("PUT", job_path)])
+    case.assertEqual(sorted(sent[1]["body"]), ["destination_conf"],
+                     "a rekey sent more than the destination")
+    case.assertEqual(
+        sent[1]["body"]["destination_conf"],
+        "https://api.axiom.co/v1/datasets/service-logs/ingest"
+        "?header_Content-Type=application%2Fx-ndjson&timestamp-field=EventTimestampMs"
+        "&header_Authorization=Bearer%20" + NEW_KEY)
+    # Afterwards the job differs in its key and in nothing else; the other job not at all.
+    wanted = copy.deepcopy(before)
+    wanted[0]["destination_conf"] = wanted[0]["destination_conf"].replace(AXIOM_KEY, NEW_KEY)
+    case.assertEqual(case.server.jobs, wanted)
+    case.assertEqual(out, "rekeyed job %s\n" % AXIOM_JOB)
+
+
+def check_rekey_refuses_an_empty_key(case, control=None):
+    """A rekey with nothing in the job's variable sends no request at all."""
+    case.run_ok("apply")
+    before = copy.deepcopy(case.server.jobs)
+    start = len(case.server.requests)
+    code, out = run_backend(case.url, "rekey", AXIOM_JOB, control=control,
+                            ingest={"DATADOG_INGEST_KEY": DATADOG_KEY})
+    case.assertEqual(case.server.requests[start:], [], "a request was sent without the key")
+    case.assertEqual(code, 2, out)
+    case.assertIn("AXIOM_INGEST_TOKEN is empty; nothing was sent", out)
+    case.assertEqual(case.server.jobs, before)
+
+
+def check_rekey_refuses_an_unmanaged_job(case, control=None):
+    """rekey names a live job the file does not: refused before any request."""
+    case.by_hand()
+    before = copy.deepcopy(case.server.jobs)
+    code, out = run_backend(case.url, "rekey", "made-by-hand", control=control,
+                            ingest=dict(INGEST_NEW))
+    case.assertEqual(case.server.requests, [], "a request was sent for an unmanaged job")
+    case.assertEqual(case.server.jobs, before, "an unmanaged job was changed")
+    case.assertEqual(code, 2, out)
+    case.assertIn("is not a job in %s; rekey changes only a job that file names" % FILE, out)
+
+
+def check_no_secret_in_rekey_output(case, control=None):
+    """Cloudflare refuses the rekey and repeats every secret: none is printed, nothing changes."""
+    case.run_ok("apply")
+    before = copy.deepcopy(case.server.jobs)
+    case.server.fail = ("PUT", 400, "rejected %s for account %s: keys %s %s %s"
+                        % (API_TOKEN, ACCOUNT, AXIOM_KEY, DATADOG_KEY, NEW_KEY))
+    code, out = run_backend(case.url, "rekey", AXIOM_JOB, control=control,
+                            ingest=dict(INGEST_NEW))
+    case.assertEqual(code, 1, out)
+    case.assertIn("HTTP 400", out)
+    for line in out.splitlines():
+        for secret in SECRETS + (NEW_KEY,):
+            case.assertNotIn(secret, line, "a secret is in an output line")
+    case.assertIn(engine.SCRUBBED, out)
+    case.assertNotIn("rekeyed", out)
+    case.assertEqual(case.server.jobs, before, "a refused rekey changed a job")
+
+
+def check_live_key_is_scrubbed(case, mode, control=None):
+    """A key a live job holds, in no variable, is not printed: not when the API's
+    error repeats it, and not when it turns up in a name a plan lists."""
+    if mode == "plan":
+        # A plan sends nothing after the listing, so the key comes back in a name.
+        case.by_hand(name=OTHER_KEY)
+        code, out = run_backend(case.url, "plan", control=control)
+        case.assertEqual(code, 0, out)
+        case.assertIn("unmanaged job %s %s" % (engine.SCRUBBED, LEFT), out)
+    else:
+        words, method = {"apply": (("apply",), "POST"),
+                         "resume": (("resume", AXIOM_JOB), "PUT"),
+                         "pause": (("pause", AXIOM_JOB), "PUT")}[mode]
+        if mode != "apply":
+            case.run_ok("apply")
+        if mode == "pause":
+            case.run_ok("resume", AXIOM_JOB)
+        held = case.by_hand()["destination_conf"]
+        case.server.fail = (method, 400, "rejected; another job holds %s in %s"
+                            % (OTHER_KEY, held))
+        code, out = run_backend(case.url, *words, control=control)
+        case.assertEqual(code, 1, out)
+        case.assertIn("HTTP 400", out)
+        case.assertIn(engine.SCRUBBED, out)
+    case.assertNotIn(OTHER_KEY, out, "a key a live job holds was printed")
 
 
 # --- plan and apply ---------------------------------------------------------
@@ -334,8 +433,8 @@ class LeftAlone(WithSimulatedApi):
         out = self.run_ok("plan")
         self.assertIn("unmanaged job made-by-hand " + LEFT, out)
         self.assertIn("unmanaged job (no name, id %d) %s" % (self.server.jobs[1]["id"], LEFT), out)
-        self.assertIn("2 unmanaged job(s) are not in %s: plan, apply, pause and resume will "
-                      "not touch them." % FILE, out)
+        self.assertIn("2 unmanaged job(s) are not in %s: plan, apply, pause, resume and rekey "
+                      "will not touch them." % FILE, out)
 
     def test_an_apply_leaves_unmanaged_jobs_exactly_as_they_were(self):
         self.by_hand()
@@ -488,9 +587,154 @@ class PauseAndResume(WithSimulatedApi):
         self.assertEqual(self.server.requests, [])
 
 
+# --- rekey ------------------------------------------------------------------
+
+class Rekey(WithSimulatedApi):
+    def rekey_refused(self, *words, **kwargs):
+        """The words are refused with exit 2 and not one request; the output is returned."""
+        before = copy.deepcopy(self.server.jobs)
+        start = len(self.server.requests)
+        code, out = run_backend(self.url, *words, **kwargs)
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.server.requests[start:], [], "a request was sent")
+        self.assertEqual(self.server.jobs, before)
+        return out
+
+    def test_rekey_sends_one_request_holding_only_the_destination_with_the_new_key(self):
+        check_rekey_sends_only_the_destination(self)
+
+    def test_a_plan_after_a_rekey_is_all_unchanged(self):
+        self.run_ok("apply")
+        self.run_ok("rekey", AXIOM_JOB, ingest=dict(INGEST_NEW))
+        out = self.run_ok("plan", ingest=dict(INGEST_NEW))
+        self.assertEqual(object_lines(out), ["unchanged job " + AXIOM_JOB,
+                                             "unchanged job " + DATADOG_JOB])
+        self.assertNotIn(NEW_KEY, out)
+
+    def test_rekey_leaves_whether_the_job_sends_as_it_was(self):
+        self.run_ok("apply")
+        self.run_ok("rekey", DATADOG_JOB)
+        self.assertFalse(self.server.job(DATADOG_JOB)["enabled"])
+        self.run_ok("resume", DATADOG_JOB)
+        self.run_ok("rekey", DATADOG_JOB)
+        self.assertTrue(self.server.job(DATADOG_JOB)["enabled"])
+
+    def test_rekey_puts_each_kind_of_key_in_its_own_parameter(self):
+        self.run_ok("apply")
+        self.run_ok("rekey", DATADOG_JOB,
+                    ingest={"AXIOM_INGEST_TOKEN": AXIOM_KEY, "DATADOG_INGEST_KEY": NEW_KEY})
+        sent = self.server.bodies("PUT")
+        self.assertEqual([sorted(body) for body in sent], [["destination_conf"]])
+        self.assertTrue(sent[0]["destination_conf"].endswith("&header_DD-API-KEY=" + NEW_KEY))
+        self.assertNotIn(AXIOM_KEY, json.dumps(sent))
+        self.assertNotIn(API_TOKEN, json.dumps(sent))
+
+    def test_rekey_reads_only_its_own_jobs_key(self):
+        self.run_ok("apply")
+        self.assertEqual(self.run_ok("rekey", AXIOM_JOB, ingest={"AXIOM_INGEST_TOKEN": NEW_KEY}),
+                         "rekeyed job %s\n" % AXIOM_JOB)
+
+    def test_rekey_refuses_an_empty_key(self):
+        check_rekey_refuses_an_empty_key(self)
+
+    def test_rekey_refuses_a_key_of_only_spaces(self):
+        self.run_ok("apply")
+        out = self.rekey_refused("rekey", AXIOM_JOB, ingest={"AXIOM_INGEST_TOKEN": "  "})
+        self.assertIn("AXIOM_INGEST_TOKEN is empty; nothing was sent", out)
+
+    def test_rekey_refuses_a_job_the_file_does_not_name(self):
+        check_rekey_refuses_an_unmanaged_job(self)
+
+    def test_rekey_refuses_an_unknown_name(self):
+        self.run_ok("apply")
+        out = self.rekey_refused("rekey", "no-such-job")
+        self.assertIn("no-such-job is not a job in " + FILE, out)
+
+    def test_rekey_needs_exactly_one_job(self):
+        self.run_ok("apply")
+        self.rekey_refused("rekey")
+        self.rekey_refused("rekey", AXIOM_JOB, DATADOG_JOB)
+
+    def test_the_script_refuses_rekey_with_no_name_or_two(self):
+        for words in (("rekey",), ("rekey", AXIOM_JOB, DATADOG_JOB), ("rekey", "--config")):
+            code, out = run_script(self.url, *words)
+            self.assertEqual(code, 2, out)
+            self.assertIn("usage: logpush-apply.sh", out)
+            self.assertNotIn("API token", out, "the token was asked for before the refusal")
+        self.assertEqual(self.server.requests, [])
+
+    def test_rekey_refuses_a_managed_job_that_does_not_exist_yet(self):
+        code, out = run_backend(self.url, "rekey", AXIOM_JOB)
+        self.assertEqual(code, 2, out)
+        self.assertIn("no live job is named %s; apply creates it, paused" % AXIOM_JOB, out)
+        self.assertEqual(self.writes(), [])
+
+    def test_rekey_refuses_two_live_jobs_of_the_name(self):
+        self.by_hand(AXIOM_JOB)
+        self.by_hand(AXIOM_JOB)
+        code, out = run_backend(self.url, "rekey", AXIOM_JOB)
+        self.assertEqual(code, 2, out)
+        self.assertIn("2 live job objects are named " + AXIOM_JOB, out)
+        self.assertEqual(self.writes(), [])
+
+    def test_rekey_refuses_a_live_destination_that_differs_in_more_than_its_key(self):
+        self.run_ok("apply")
+        job = self.server.job(AXIOM_JOB)
+        job["destination_conf"] = job["destination_conf"].replace(
+            "api.axiom.co", "elsewhere.example.invalid")
+        before = copy.deepcopy(self.server.jobs)
+        code, out = run_backend(self.url, "rekey", AXIOM_JOB, ingest=dict(INGEST_NEW))
+        self.assertEqual(code, 2, out)
+        self.assertIn("differs from %s in more than its key" % FILE, out)
+        self.assertNotIn("elsewhere", out)
+        self.assertEqual(self.server.sent("PUT"), [])
+        self.assertEqual(self.server.jobs, before)
+
+    def test_rekey_refuses_without_the_api_token_or_the_account_id(self):
+        self.run_ok("apply")
+        for kwargs, variable in (({"token": ""}, "CLOUDFLARE_API_TOKEN"),
+                                 ({"account": ""}, "CLOUDFLARE_ACCOUNT_ID")):
+            out = self.rekey_refused("rekey", AXIOM_JOB, **kwargs)
+            self.assertIn("%s is empty; nothing was sent" % variable, out)
+
+    def test_a_rekey_cloudflare_refuses_is_reported_scrubbed_and_changes_nothing(self):
+        check_no_secret_in_rekey_output(self)
+
+    def test_the_script_runs_rekey_with_the_token_typed_and_prints_no_secret(self):
+        run_script(self.url, "apply")
+        code, out = run_script(self.url, "rekey", AXIOM_JOB, ingest=dict(INGEST_NEW))
+        self.assertEqual(code, 0, out)
+        self.assertIn("rekeyed job " + AXIOM_JOB, out)
+        self.assertTrue(self.server.job(AXIOM_JOB)["destination_conf"].endswith(
+            "Bearer%20" + NEW_KEY))
+        for secret in SECRETS + (NEW_KEY,):
+            self.assertNotIn(secret, out)
+
+    def test_the_script_refuses_rekey_when_the_key_is_empty(self):
+        run_script(self.url, "apply")
+        start = len(self.server.requests)
+        code, out = run_script(self.url, "rekey", AXIOM_JOB,
+                               ingest={"DATADOG_INGEST_KEY": DATADOG_KEY})
+        self.assertEqual(code, 2, out)
+        self.assertIn("AXIOM_INGEST_TOKEN is empty; nothing was sent", out)
+        self.assertEqual(self.server.requests[start:], [])
+
+
 # --- secrets ----------------------------------------------------------------
 
 class Secrets(WithSimulatedApi):
+    def test_a_plan_scrubs_a_live_key_that_is_in_no_variable(self):
+        check_live_key_is_scrubbed(self, "plan")
+
+    def test_an_apply_scrubs_a_live_key_the_api_repeats(self):
+        check_live_key_is_scrubbed(self, "apply")
+
+    def test_a_pause_scrubs_a_live_key_the_api_repeats(self):
+        check_live_key_is_scrubbed(self, "pause")
+
+    def test_a_resume_scrubs_a_live_key_the_api_repeats(self):
+        check_live_key_is_scrubbed(self, "resume")
+
     def test_refuses_when_an_ingest_token_is_empty(self):
         check_empty_ingest_token_is_refused(self)
 
@@ -635,6 +879,37 @@ class NegativeControls(WithSimulatedApi):
 
     def test_control_pause_of_any_job_changes_an_unmanaged_one(self):
         self.fails(check_pause_refuses_an_unmanaged_job, "pause-any")
+
+    def test_control_rekey_of_the_whole_job_fails_the_destination_only_check(self):
+        self.fails(check_rekey_sends_only_the_destination, "rekey-whole-job")
+
+    def test_control_without_the_empty_refusal_a_rekey_sends_a_request(self):
+        self.fails(check_rekey_refuses_an_empty_key, "no-empty-refusal")
+
+    def test_control_rekey_of_any_job_reaches_the_api_for_an_unmanaged_one(self):
+        self.fails(check_rekey_refuses_an_unmanaged_job, "pause-any")
+
+    def test_control_scrubbing_off_fails_the_rekey_secret_check(self):
+        self.fails(check_no_secret_in_rekey_output, "no-scrub")
+
+    def test_control_live_keys_unscrubbed_fails_the_plan_check(self):
+        self.fails(lambda case, control: check_live_key_is_scrubbed(case, "plan", control),
+                   "live-keys")
+
+    def test_control_live_keys_unscrubbed_fails_the_apply_check(self):
+        self.fails(lambda case, control: check_live_key_is_scrubbed(case, "apply", control),
+                   "live-keys")
+
+    def test_control_live_keys_unscrubbed_fails_the_pause_check(self):
+        self.fails(lambda case, control: check_live_key_is_scrubbed(case, "pause", control),
+                   "live-keys")
+
+    def test_control_live_keys_unscrubbed_fails_the_resume_check(self):
+        self.fails(lambda case, control: check_live_key_is_scrubbed(case, "resume", control),
+                   "live-keys")
+
+    def test_control_live_keys_unscrubbed_fails_the_rekey_check(self):
+        self.fails(check_no_secret_in_rekey_output, "live-keys")
 
     def test_control_without_validation_an_invalid_file_is_sent(self):
         self.fails(check_invalid_file_is_refused, "no-validation")

@@ -33,7 +33,7 @@ Cloudflare's (Logpush jobs only). Each is reached only when a human runs that se
 nothing but simulated APIs on the same machine.
 
 **Deploy targets and what "pushed" means:** there is no deploy target. A push to `main`
-starts the `tests` workflow and nothing else. Running `plan`, `apply`, `pause` or `resume`
+starts the `tests` workflow and nothing else. Running `plan`, `apply`, `pause`, `resume` or `rekey`
 against a live account is the human's act alone: no session here ever does it, asks for a token, or
 lists it as a step.
 
@@ -44,7 +44,7 @@ The real commands, exactly as CI runs them:
   `scripts/datadog-validate.sh --config examples/config` and
   `scripts/logpush-validate.sh --config examples/config` — offline; each prints one `ok`
   line and exits 0, or one `FAIL` line per finding and exits 1
-- tests: `python3 -m unittest discover -s tests -v` — 174 tests as of 2026-12-22, run
+- tests: `python3 -m unittest discover -s tests -v` — 205 tests as of 2026-12-22, run
   against the simulated APIs; the negative controls are tests in the same run
 - **There is no build, no type checker and no linter.** No criterion ever names one.
 - **A failed gate is not rerun without the human's word.** If your own new code is the
@@ -64,7 +64,7 @@ The real commands, exactly as CI runs them:
 - `scripts/lib/backend_datadog.py` — **core.** The same for Datadog: the managed mark that
   is its identity, its `ECHOED` fields, the generated silence monitors, its rules.
 - `scripts/lib/backend_logpush.py` — **core.** The same for Cloudflare Logpush jobs, and the
-  one backend with a command of its own (`main`: plan, apply, pause, resume). It composes a
+  one backend with a command of its own (`main`: plan, apply, pause, resume, rekey). It composes a
   job's destination with the key from the environment; the key is write-only (`KEY_PARAM`),
   and what the comparison ignores is `ECHOED`, `OUTPUT_DEFAULTS` and `BATCH_FIELDS`.
 - `scripts/axiom-apply.sh`, `scripts/datadog-apply.sh`, `scripts/logpush-apply.sh` —

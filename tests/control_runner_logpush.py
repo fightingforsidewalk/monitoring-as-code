@@ -12,7 +12,9 @@ Usage: control_runner_logpush.py CONTROL <command arguments...>
   no-limit          the jobs-per-dataset limit is not checked
   repoint           a job that points elsewhere may be repointed to Datadog
   created-enabled   a new job is created sending
-  pause-any         pause and resume accept a job the file does not name
+  pause-any         pause, resume and rekey accept a job the file does not name
+  live-keys         the keys live jobs hold are not added to what is scrubbed
+  rekey-whole-job   a rekey sends the job's other fields beside its destination
   no-validation     the file is not validated before it is used
   any-account-id    the account id is not checked before it goes into a path
   no-empty-refusal  an empty secret is not refused
@@ -42,6 +44,10 @@ elif control == "created-enabled":
     backend_logpush.CREATED_ENABLED = True
 elif control == "pause-any":
     backend_logpush.ONLY_MANAGED = False
+elif control == "live-keys":
+    backend_logpush.SCRUB_LIVE_KEYS = False
+elif control == "rekey-whole-job":
+    backend_logpush.REKEY_FIELDS = ("name", "destination", "filter", "output_options")
 elif control == "no-validation":
     backend_logpush.validate = lambda config, findings: None
 elif control == "any-account-id":

@@ -7,6 +7,8 @@
 #   scripts/logpush-apply.sh apply       [--config DIR]   do it; a new job is created paused
 #   scripts/logpush-apply.sh pause JOB   [--config DIR]   stop one managed job sending
 #   scripts/logpush-apply.sh resume JOB  [--config DIR]   start it again
+#   scripts/logpush-apply.sh rekey JOB   [--config DIR]   send one managed job's destination
+#                                                         again, with the key now in its variable
 #                                                         (DIR defaults to ./config)
 #
 # Three kinds of secret, none of them ever in a file:
@@ -14,13 +16,14 @@
 #     and handed only to the one command below;
 #   * the account id is read from CLOUDFLARE_ACCOUNT_ID in the environment;
 #   * each job's ingest token is read from the environment variable that job
-#     names in jobs.json (tokenEnv). Only an apply reads them.
+#     names in jobs.json (tokenEnv). An apply reads every job's; a rekey reads
+#     that one job's; the other modes read none.
 # Any one empty: the script refuses and sends nothing. Everything printed is
 # scrubbed of all of them.
 set -euo pipefail
 
 usage() {
-  echo "usage: logpush-apply.sh (plan | apply | pause JOB | resume JOB) [--config DIR]" >&2
+  echo "usage: logpush-apply.sh (plan | apply | pause JOB | resume JOB | rekey JOB) [--config DIR]" >&2
   exit 2
 }
 
@@ -28,7 +31,7 @@ mode="${1:-}"
 job=()
 case "$mode" in
   plan|apply) shift ;;
-  pause|resume)
+  pause|resume|rekey)
     [ "$#" -ge 2 ] || usage
     case "$2" in -*) usage ;; esac
     job=("$2"); shift 2 ;;

@@ -19,6 +19,8 @@ AXIOM_KEY = "simulated-ingest-token-0002"
 DATADOG_KEY = "simulated-ingest-key-0003"
 # A key some other hand put on a live job; these scripts are never given it.
 OTHER_KEY = "simulated-older-key-0004"
+# The key a job is rotated to: what a rekey finds in the job's variable.
+NEW_KEY = "simulated-newer-key-0005"
 SECRETS = (API_TOKEN, ACCOUNT, AXIOM_KEY, DATADOG_KEY)
 
 AXIOM_JOB = "service-logs-to-axiom"

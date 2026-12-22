@@ -11,12 +11,17 @@ from that variable when a job is created or its destination changes.
 
 Rules this module keeps:
   * a job the file does not name is listed as unmanaged and never touched;
-  * the destination's key is write-only: it is sent, never read back, never
-    compared and never printed; every other part of the destination is compared;
+  * the destination's key is write-only: it is sent, never compared and never
+    printed; every other part of the destination is compared. The keys live
+    jobs hold are read from the listing for one purpose: to scrub them from
+    everything printed after it, in every mode;
   * a job is created paused, so its fields and filter can be read on the plan
     before anything is exported; `resume` starts it;
   * `pause` and `resume` change one managed job's "enabled" flag and nothing
     else; plan and apply never change that flag;
+  * `rekey` sends one managed job's destination again, with the key now in
+    that job's environment variable, and no other field. It refuses a job
+    whose live destination differs from the file in anything but the key;
   * a job that points somewhere else is never repointed to Datadog, and a
     job's dataset is never changed: both are refused, to be created new;
   * the account's jobs-per-dataset limit is checked before a job is added;
@@ -28,7 +33,12 @@ Cloudflare's Logpush documentation and API reference
 (https://developers.cloudflare.com/logs/logpush/), read 2026-12-22. Nothing
 here has been run against a live Cloudflare account.
 
-Usage: backend_logpush.py (plan | apply | pause JOB | resume JOB) [--config DIR]
+A changed destination, from apply or from rekey, is sent as destination_conf
+alone, with no ownership challenge. Cloudflare lists none for HTTP and Datadog
+destinations when a job is created; that an update to one needs none either
+is not confirmed in the documentation as of 2026-12-22.
+
+Usage: backend_logpush.py (plan | apply | pause JOB | resume JOB | rekey JOB) [--config DIR]
 """
 
 import argparse
@@ -36,12 +46,14 @@ import json
 import os
 import re
 import sys
+import traceback
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import checks  # noqa: E402
 import engine  # noqa: E402
+import transport  # noqa: E402
 from engine import Kind, Refusal  # noqa: E402
 from transport import ApiError  # noqa: E402
 
@@ -50,8 +62,8 @@ DEFAULT_URL = "https://api.cloudflare.com/client/v4"
 URL_ENV = "CLOUDFLARE_API_URL"
 # Secret name -> the environment variable it is read from. The account id is
 # not a credential, but it identifies an account, so it is handled like one:
-# never in a file, scrubbed from everything printed. For an apply, main() adds
-# one entry per job: that job's ingest token.
+# never in a file, scrubbed from everything printed. main() adds the ingest
+# tokens: every job's for an apply, the one job's for a rekey.
 BASE_SECRETS = {"api_token": "CLOUDFLARE_API_TOKEN", "account_id": "CLOUDFLARE_ACCOUNT_ID"}
 SECRETS = dict(BASE_SECRETS)
 RESERVED_ENV = tuple(BASE_SECRETS.values()) + (URL_ENV,)
@@ -103,8 +115,12 @@ VISITOR_ACCEPTED = "accepted"
 NEVER_REPOINTED_TO = ("datadog",)
 # A new job does not send until a person has read it and run `resume`.
 CREATED_ENABLED = False
-# pause and resume act only on a job the file names.
+# pause, resume and rekey act only on a job the file names.
 ONLY_MANAGED = True
+# What a rekey sends for its one job: the destination, and no other field.
+REKEY_FIELDS = ("destination",)
+# The keys live jobs hold are scrubbed from the output as soon as they are read.
+SCRUB_LIVE_KEYS = True
 
 JOB_KEYS = ("name", "dataset", "destination", "filter", "output_options",
             "filter_attack_traffic", "visitorDetails") + BATCH_FIELDS
@@ -181,6 +197,38 @@ def _without_key(kind, params):
     return params
 
 
+def _live_keys(jobs):
+    """The keys live jobs hold now, each whole and without what comes before it.
+
+    Read for one purpose: so they can be scrubbed. A key on a live job may be
+    in no variable (a job made by hand, or the old key at a rotation), and it
+    works until it is revoked.
+    """
+    keys = []
+    for job in jobs:
+        conf = job.get("destination_conf")
+        parts = urllib.parse.urlsplit(conf if isinstance(conf, str) else "")
+        if parts.scheme in KEY_PARAM:
+            key_param, before = KEY_PARAM[parts.scheme]
+            for name, value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+                if name == key_param and value.strip():
+                    keys.append(value)
+                    if before and value.startswith(before) and value[len(before):].strip():
+                        keys.append(value[len(before):])
+    return keys
+
+
+def _scrub_also(keys):
+    """From here on, everything printed is scrubbed of these as well.
+
+    The engine's scrubber stays in place underneath; whoever put it there
+    flushes and removes both when the command ends.
+    """
+    if keys and SCRUB_LIVE_KEYS:
+        sys.stdout = engine.Scrubber(sys.stdout, keys)
+        sys.stderr = engine.Scrubber(sys.stderr, keys)
+
+
 def over_limit(existing, adding, limit):
     """True when adding these jobs would pass the account's jobs-per-dataset limit."""
     return existing + adding > limit
@@ -230,7 +278,7 @@ class Jobs(Kind):
     name = "job"
 
     def __init__(self):
-        self.action = None  # ("pause" | "resume", job name), set by main()
+        self.action = None  # ("pause" | "resume" | "rekey", job name), set by main()
         self.unmanaged = 0
         self.paused = []
         self.created = 0
@@ -266,6 +314,8 @@ class Jobs(Kind):
     def live(self, api):
         found = _result(api.request("GET", self._jobs_path())) or []
         found = [job for job in found if isinstance(job, dict)]
+        # Before anything more is printed or sent, in every mode.
+        _scrub_also(_live_keys(found))
         if self.action:
             mine = [job for job in found if job.get("name") == self.action[1]]
             if not mine:
@@ -388,8 +438,23 @@ class Jobs(Kind):
         self.created += 1
         return made
 
+    def _job_path(self, obj):
+        return "%s/%s" % (self._jobs_path(), urllib.parse.quote(str(obj.get("id")), safe=""))
+
+    def rekey(self, api, obj, item):
+        """Send this job's destination, composed with the key now in the environment."""
+        wanted = {"kind": item["destination"]["kind"], "host": item["destination"]["host"],
+                  "path": item["destination"]["path"],
+                  "params": _public_params(item["destination"])}
+        if engine.differences(wanted, _split_conf(obj.get("destination_conf"))):
+            raise Refusal("job %s's live destination differs from %s in more than its key; "
+                          "rekey changes the key only. Run plan, then apply; nothing was sent"
+                          % (item["name"], FILE))
+        sent = dict(self._sent(item, key) for key in REKEY_FIELDS)
+        return _result(api.request("PUT", self._job_path(obj), sent))
+
     def update(self, api, obj, body):
-        path = "%s/%s" % (self._jobs_path(), urllib.parse.quote(str(obj.get("id")), safe=""))
+        path = self._job_path(obj)
         if self.action:
             return _result(api.request("PUT", path, {"enabled": body["enabled"]}))
         item = self._item(body["name"])
@@ -550,35 +615,81 @@ def validate(config, findings):
 
 # --- the command ------------------------------------------------------------
 
+def _rekey(config, environ):
+    """Send one managed job's destination with its current key. Prints one line.
+
+    The secrets are read and the output scrubbed by the engine's own code, in
+    the engine's order: nothing is written before the scrubber is in place.
+    """
+    stdout, stderr = sys.stdout, sys.stderr
+    try:
+        secrets = engine.read_secrets(sys.modules[__name__], environ)
+    except Refusal as refusal:
+        stderr.write("refused: %s\n" % refusal)
+        return 2
+    sys.stdout = engine.Scrubber(stdout, secrets.values())
+    sys.stderr = engine.Scrubber(stderr, secrets.values())
+    try:
+        # The file is read, and a job it does not name refused, before any request.
+        item = JOBS.desired(engine.Context(config, secrets, "apply"))[0]
+        api = transport.Api(environ.get(URL_ENV) or DEFAULT_URL, headers(secrets))
+        found = JOBS.live(api)  # from here the live jobs' keys are scrubbed too
+        if len(found) != 1:
+            raise Refusal("%d live job objects are named %s; the name is the identity, so "
+                          "settle that by hand first" % (len(found), engine.plain(item["name"])))
+        JOBS.rekey(api, found[0], item)
+        # Fixed text and a name from the file only.
+        print("rekeyed job %s" % item["name"])
+        return 0
+    except Refusal as refusal:
+        sys.stderr.write("refused: %s\n" % refusal)
+        return 2
+    except ApiError as error:
+        sys.stderr.write("error: %s\n" % error)
+        return 1
+    except Exception:  # anything unexpected still leaves through the scrubber
+        sys.stderr.write(traceback.format_exc())
+        return 1
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        sys.stdout, sys.stderr = stdout, stderr
+
+
 def main(argv=None, environ=None):
-    """plan and apply run the engine; pause and resume run it on one job's flag."""
+    """plan and apply run the engine; pause and resume run it on one job's flag;
+    rekey sends one job's destination itself."""
     global SECRETS
     environ = os.environ if environ is None else environ
-    parser = argparse.ArgumentParser(description="Plan, apply, pause or resume Logpush jobs.")
-    parser.add_argument("mode", choices=("plan", "apply", "pause", "resume"))
+    parser = argparse.ArgumentParser(description="Plan, apply, pause, resume or rekey Logpush jobs.")
+    parser.add_argument("mode", choices=("plan", "apply", "pause", "resume", "rekey"))
     parser.add_argument("job", nargs="?")
     parser.add_argument("--config", default="./config")
     args = parser.parse_args(argv)
-    one_job = args.mode in ("pause", "resume")
+    one_job = args.mode in ("pause", "resume", "rekey")
     if one_job != (args.job is not None):
-        sys.stderr.write("usage: (plan | apply | pause JOB | resume JOB) [--config DIR]\n")
+        sys.stderr.write("usage: (plan | apply | pause JOB | resume JOB | rekey JOB) "
+                         "[--config DIR]\n")
         return 2
 
     SECRETS = dict(BASE_SECRETS)
     JOBS.action = (args.mode, args.job) if one_job else None
     # A create or a changed destination sends the key, so an apply wants every
-    # job's ingest token and refuses if one is empty. The other modes send no
-    # key and ask for none; a token that is in the environment anyway is still
-    # taken out of it and scrubbed from the output.
+    # job's ingest token and refuses if one is empty; a rekey wants its one
+    # job's. The other modes send no key and ask for none; a token that is in
+    # the environment anyway is still taken out of it and scrubbed from the output.
     try:
         for job in _load(args.config)["jobs"]:
             variable = job["destination"]["tokenEnv"]
-            if args.mode == "apply" or environ.get(variable, "").strip():
+            needed = args.mode == "apply" or (args.mode == "rekey" and job["name"] == args.job)
+            if needed or environ.get(variable, "").strip():
                 SECRETS[_secret_name(variable)] = variable
     except Refusal as refusal:
         sys.stderr.write("refused: %s\n" % refusal)
         return 2
 
+    if args.mode == "rekey":
+        return _rekey(args.config, environ)
     code = engine.main(["--backend", NAME, "plan" if args.mode == "plan" else "apply",
                         "--config", args.config], environ)
     if code != 0:
@@ -592,8 +703,8 @@ def main(argv=None, environ=None):
             print("resumed: the job sends from now on.")
         return 0
     if JOBS.unmanaged:
-        print("%d unmanaged job(s) are not in %s: plan, apply, pause and resume will not "
-              "touch them." % (JOBS.unmanaged, FILE))
+        print("%d unmanaged job(s) are not in %s: plan, apply, pause, resume and rekey will "
+              "not touch them." % (JOBS.unmanaged, FILE))
     for name in JOBS.paused:
         print("paused    job %s (plan and apply leave it paused; resume starts it)" % name)
     if JOBS.created:

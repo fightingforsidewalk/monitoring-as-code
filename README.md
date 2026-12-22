@@ -64,6 +64,7 @@ Checked on 2026-12-22. Each Cloudflare page gives its own last-modified date, sh
 | C9 | A job's name and dataset are settled when it is created. | dataset: **confirmed**; name: the pages disagree | <https://developers.cloudflare.com/logs/logpush/examples/example-logpush-curl/>, <https://developers.cloudflare.com/logs/logpush/logpush-job/api-configuration/> (2026-12-17) | The first page says of the dataset "this parameter cannot be changed after the job is created" and of the name "the name cannot be changed after the job is created"; the second says "You can update the name later if needed." Here the name is the identity, so the scripts never send a new one, and a changed dataset is refused. |
 | C10 | A job's configuration holds the destination's key, and whoever can read jobs can read it. | **confirmed** | <https://developers.cloudflare.com/logs/logpush/permissions/> (2026-04-27) | "... all Logpush API operations require **Logs: Write** permission because Logpush jobs contain sensitive information." The token these scripts are given can therefore read every job's key. They never print or compare one. |
 | C11 | The fields of Workers trace events. | **confirmed** | <https://developers.cloudflare.com/logs/logpush/logpush-job/datasets/account/workers_trace_events/> (2026-09-14) | Thirteen fields. `Event`: "Details about the source event." `Exceptions`: "List of uncaught exceptions during the invocation." `Logs`: "List of console messages emitted during the invocation." The `logs` and `exceptions` fields share a limit of 16,384 characters before they are cut. |
+| C12 | Does changing an existing job's destination, its key included, need an ownership challenge or anything else? | **not confirmed in the documentation as of 2026-12-22** for HTTP and Datadog destinations | <https://developers.cloudflare.com/logs/logpush/examples/example-logpush-curl/> (2026-10-22), <https://developers.cloudflare.com/logs/logpush/logpush-job/logpush-ownership-challenge/> (2026-10-22), <https://developers.cloudflare.com/logs/logpush/logpush-job/api-configuration/> (2026-12-17) | The first page says "To modify **destination_conf**, you will need to request an ownership challenge and provide the associated token with your update request." The second lists HTTP endpoints and Datadog as needing no ownership challenge, but speaks of creating a job, not of updating one. No page says whether an update validates the destination again. The third says that after a change logs "may continue to be sent to the old destination for approximately 10-15 minutes". The scripts send a changed destination alone, with no challenge, from `apply` and from `rekey`; if Cloudflare refuses, the refusal is reported and nothing is changed. |
 
 ## Lessons: Datadog, from one trial
 
@@ -401,17 +402,25 @@ scripts/logpush-apply.sh plan --config examples/config
 scripts/logpush-apply.sh apply --config examples/config
 scripts/logpush-apply.sh resume service-logs-to-axiom --config examples/config
 scripts/logpush-apply.sh pause service-logs-to-axiom --config examples/config
+scripts/logpush-apply.sh rekey service-logs-to-axiom --config examples/config
 ```
 
 What the scripts hold to, and the lesson each rule comes from:
 
 - **A job the file does not name is listed and never touched** (L1.1). `plan` prints it as
-  unmanaged and says so; `pause` and `resume` refuse it.
+  unmanaged and says so; `pause`, `resume` and `rekey` refuse it.
 - **The destination's key is write-only** (L3.5, C10). It is put into the destination when a
-  job is created or its destination changes, and at no other time. It is never read back,
-  never compared and never printed. Everything else about the destination is compared: kind,
-  host, path, every other parameter and header. A plan names the part that differs and never
-  its value.
+  job is created, when its destination changes, or when you run `rekey`, and at no other
+  time. It is never compared and never printed. Cloudflare's listing returns every job's
+  key; in every mode the scripts take those keys for one purpose, to scrub them from
+  everything printed after the listing, because a key on a live job may be in no variable. Everything else about the destination is
+  compared: kind, host, path, every other parameter and header. A plan names the part that
+  differs and never its value.
+- **A changed destination is sent alone, with no ownership challenge** (C12). That holds for
+  an `apply` that finds a destination changed and for `rekey`. That Cloudflare accepts this
+  for HTTP and Datadog destinations is not confirmed in the documentation as of 2026-12-22.
+  If it refuses, the refusal is printed, scrubbed, and the job is as it was. Such an update
+  may also upload one validation test record (C2).
 - **A new job is created paused.** Read it on the next plan, then `resume` it. Nothing is
   exported by an apply alone.
 - **"Turned off" means paused** (L1.9, C4). `pause` and `resume` change one flag on one
@@ -431,6 +440,24 @@ What the scripts hold to, and the lesson each rule comes from:
   time a job is created, and do not write a monitor they would trip.
 - **The timestamp format is stated, and an update sends `output_options` whole** (C8).
 
+**Rotating a key** is four steps, in this order:
+
+1. Make the new key at the vendor and put it in the job's environment variable, the one
+   `tokenEnv` names. The old key stays valid for now.
+2. Run `scripts/logpush-apply.sh rekey JOB --config DIR`. It sends that one job's destination
+   again with the key now in the variable, and no other field: not the name, dataset, fields,
+   filter, output options or whether the job sends. It prints `rekeyed job JOB` and nothing
+   else. Cloudflare may upload one validation test record to the destination (C2, C12).
+3. Wait 15 minutes. After a change Cloudflare may keep sending to the old destination, with
+   the old key, for 10 to 15 minutes (C12); a key revoked sooner loses those logs.
+4. Revoke the old key at the vendor.
+
+`rekey` refuses, before anything is sent, a job the file does not name, more than one name,
+and an empty variable. It also refuses a job whose live destination differs from the file in
+anything but the key: run `plan` and `apply` for that first. Sending a
+destination this way, with no ownership challenge, is not confirmed in the documentation as
+of 2026-12-22 (C12).
+
 **Taking a destination down** is more than pausing, and the scripts do not do it for you,
 because they never delete:
 
@@ -443,8 +470,9 @@ because they never delete:
 
 **Limits of the Logpush scripts.** They read and write account-scoped jobs only; a zone's
 jobs are not seen, and so not counted against the limit. Because the key is never compared,
-a rotated key alone is not a difference, and these scripts have no command yet that sends a
-key by itself. Only the `https` and `datadog` destination kinds are written. The example
+a rotated key alone is not a difference to plan or apply: `rekey` is what sends one. If the
+listing itself fails, the scripts have not yet learned the keys live jobs hold, so an error
+from that one request is scrubbed only of the secrets in the environment. Only the `https` and `datadog` destination kinds are written. The example
 uses the Axiom endpoint that A12 calls legacy. None of it has been run against a live
 account.
 

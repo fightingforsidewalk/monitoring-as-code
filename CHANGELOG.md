@@ -4,6 +4,28 @@ What changed, newest first. A project that has copied `scripts/` and `tests/` re
 between its tag and the new one (see `ADOPT.md`). Entries that touch what a comparison
 ignores, or how a secret is read, are marked **read the diff**.
 
+## 0.2.0, 2026-12-22
+
+- Added `scripts/logpush-apply.sh rekey JOB`: it sends one managed job's destination again,
+  with the ingest key now in that job's environment variable, and no other field. **Read the
+  diff:** this command exists to carry a key. The Cloudflare API token is typed at the
+  keyboard as in the other modes; the job's key comes from its variable only.
+  `rekey` refuses, before anything is sent, a job the file does not name, more than one name
+  and an empty variable, and refuses a job whose live destination differs from the file in
+  anything but the key. It prints `rekeyed job JOB` and nothing else.
+- **Read the diff:** in every Logpush mode, the keys live jobs hold are now scrubbed from
+  everything printed once the jobs have been listed. Before, an error from Cloudflare that
+  repeated a key held by a live job, and in no environment variable, was printed with it.
+  The keys are read from the listing for that purpose only. An error from the listing
+  request itself is still scrubbed only of the secrets in the environment.
+- The README says how to rotate a key: set the new key, run `rekey`, wait 15 minutes, then
+  revoke the old key. Its statement that no command sends a rotated key is gone.
+- A changed destination, from `apply` or from `rekey`, is sent with no ownership challenge.
+  That Cloudflare accepts this for HTTP and Datadog destinations is not confirmed in its
+  documentation as of 2026-12-22 (lesson C12, new). The path `apply` takes is as it was in
+  0.1.0; only the note is new.
+- The line a plan prints about unmanaged jobs now names `rekey` beside the other modes.
+
 ## 0.1.0, 2026-12-22
 
 The first release. Every backend (Axiom, Datadog and Cloudflare Logpush) is tested against
