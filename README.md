@@ -15,6 +15,11 @@ account from this repository. The Axiom lessons come from running this approach 
 elsewhere; the Datadog lessons come from one trial, and say for each point whether it was
 observed, read or inferred.
 
+The simulated APIs prove the scripts, not the queries: a simulated API stores a query and
+never runs it. Each query is run in the vendor's editor before the first apply that carries
+it, with a control that should return rows and one that should return none, and the date is
+recorded (see [Drills](#drills)).
+
 - [Lessons: Axiom](#lessons-axiom)
 - [Lessons: Cloudflare Logpush](#lessons-cloudflare-logpush)
 - [Lessons: Datadog, from one trial](#lessons-datadog-from-one-trial)
@@ -22,7 +27,8 @@ observed, read or inferred.
   [Drills](#drills)
 - [The files](#the-files) · [Logpush](#logpush) · [Datadog](#datadog) ·
   [A second example: a daily checker](#a-second-example-a-daily-checker)
-- [Running it](#running-it) · [Secrets](#secrets) · [Tests](#tests) · [Licence](#licence)
+- [Running it](#running-it) · [Secrets](#secrets) · [Tests](#tests) ·
+  [Releases](#releases) · [Licence](#licence)
 
 To take this into a repository of your own, read [ADOPT.md](ADOPT.md).
 
@@ -30,7 +36,9 @@ To take this into a repository of your own, read [ADOPT.md](ADOPT.md).
 
 Status is one of **confirmed** (the page says it), **changed** (the page says something
 different, given here) or **not confirmed** (the documentation does not say, as of the date).
-All rows were checked on 2026-12-22.
+A fourth mark, **observed in use** with its date, is a lesson seen while running this
+approach that the documentation does not state; where the documentation says something
+different, the row gives both. All rows were checked on 2026-12-22.
 
 | # | Lesson | Status | Page | What the page says |
 | --- | --- | --- | --- | --- |
@@ -41,11 +49,14 @@ All rows were checked on 2026-12-22.
 | A5 | In APL a not-equal test on a missing field is true, so guard optional fields with `isnotempty()`. | **confirmed** | <https://axiom.co/docs/apl/data-types/null-values>, <https://axiom.co/docs/apl/scalar-functions/string-functions/isnotempty> | "Applying the inequality operator to a null value and a non-null value yields `bool(true)`." `isnotempty` "returns true if the argument isn't an empty string and isn't null". |
 | A6 | The API leaves false booleans out of what it returns, and echoes `uid`, `createdAt`, `updatedAt` and `version` with a dashboard. | **confirmed** | <https://axiom.co/docs/openapi/v2.json>, <https://axiom.co/docs/restapi/endpoints/getDashboard> | The v2 specification carries its omitted-when-empty mark ninety times. A dashboard is returned wrapped, with its `uid`, `version` and timestamps beside the document. |
 | A7 | A chart edited in the UI comes back with `modified` and fixed start and end times. | **not confirmed** in the documentation as of 2026-12-22 | <https://axiom.co/docs/schemas/dashboard.json> | The published schema lists none of these on a chart. The comparison here ignores `modified`, `startTime` and `endTime` on a chart; the last two names are this repository's reading and have not been seen on a live answer. |
-| A8 | A view's update does not run its query; a monitor's creation does. | **not confirmed** in the documentation as of 2026-12-22 | <https://axiom.co/docs/restapi/endpoints/updateView>, <https://axiom.co/docs/restapi/endpoints/createMonitor> | Neither page says whether the query is run. |
-| A9 | Updating a view, or creating a monitor, needs query permission on the dataset for the token, as well as permission on the object. | view: **confirmed**; monitor: **not confirmed** as of 2026-12-22 | <https://axiom.co/docs/restapi/endpoints/updateView>, <https://axiom.co/docs/restapi/endpoints/createView>, <https://axiom.co/docs/restapi/endpoints/createMonitor> | View update: "403: You don't have query access to the view's current or new datasets." View creation: "403: You don't have query access to a dataset that `aplQuery` references." The monitor page states no such condition. |
+| A8 | A view's update does not run its query; a monitor's creation does. | view: **not confirmed** in the documentation as of 2026-12-22; monitor: **confirmed** | <https://axiom.co/docs/restapi/endpoints/updateView>, <https://axiom.co/docs/restapi/endpoints/createMonitor>, <https://axiom.co/docs/restapi/endpoints/updateMonitor> | Monitor creation: "Axiom runs the monitor's query once before saving it and rejects the request if the query fails, for example because it's invalid or references a dataset that doesn't exist." Monitor update: "Axiom runs the new query once before saving". The view page does not say whether the query is run. |
+| A9 | Updating a view, or creating or updating a monitor, needs query permission for the token on everything the query reads, as well as permission on the object. A token's dataset and view access is set when the token is made, so a new view means a new token. | view: **confirmed**; monitor update: **observed in use, 2026-12-22**, where the documentation states no such condition; monitor creation: **not confirmed** as of 2026-12-22; the token: **confirmed** | <https://axiom.co/docs/restapi/endpoints/updateView>, <https://axiom.co/docs/restapi/endpoints/createView>, <https://axiom.co/docs/restapi/endpoints/createMonitor>, <https://axiom.co/docs/restapi/endpoints/updateMonitor>, <https://axiom.co/docs/reference/tokens> | View update: "403: You don't have query access to the view's current or new datasets." View creation: "403: You don't have query access to a dataset that `aplQuery` references." The two monitor pages list 400 "Bad request" with no reason given, and no 403. Observed in use, 2026-12-22: updating a monitor whose query reads a view the token was not given is refused with 400 "you do not have query permission on the specified datasets", not 403; querying such a view answers 400 "unable to find dataset", so what a token may not query is hidden from it. The tokens page: "After creating an API token, you can’t change the privileges assigned to that API token."; a custom token is given views one at a time ("click **Add view** to grant the token access to specific views"). A plan here prints a note under each view it would create (see [Running it](#running-it)). |
 | A10 | Time-series legends sit in `query.queryOptions.aggChartOpts`, a JSON string the published schema does not list. | schema: **confirmed** (it lists `queryOptions` and not that field); the field itself: **not confirmed** as of 2026-12-22 | <https://axiom.co/docs/schemas/dashboard.json> | The validator here takes that one field out before the schema check, and nothing else. |
 | A11 | Logpush can tell Axiom to take each record's time from a field, with `timestamp-field=...` on the ingest address. Without it, `_time` is the upload time and lines arrive in lumps. | **confirmed** | <https://axiom.co/docs/restapi/endpoints/ingestToDataset> | "`timestamp-field`: The name of the field to use as the timestamp. If not specified, the timestamp will be the time the event was received by Axiom." A second parameter, `timestamp-format`, gives the field's format. Whether a millisecond integer such as `EventTimestampMs` is read without it is not confirmed in the documentation as of 2026-12-22. |
 | A12 | Axiom is reached from Logpush as an HTTP destination. | **changed**: Axiom's own guide describes another route | <https://axiom.co/docs/apps/cloudflare-logpush>, <https://axiom.co/docs/restapi/endpoints/ingestIntoDataset> | Axiom's guide installs an Axiom app that creates the jobs itself with a Cloudflare token of yours, and lists an Enterprise account as a prerequisite. It does not describe a hand-made HTTP destination. The ingest reference now calls `api.axiom.co/v1/datasets/<name>/ingest` a legacy endpoint and prefers the edge deployment's own domain with `/v1/ingest/<name>`. |
+| A13 | A query that names an end of time and no start, such as `where _time < ago(5m)`, runs over all time. The editor's range control reads "Set in query" and the range chosen there is ignored. Binned by the minute, the query is refused ("Cannot split into more than 11000 buckets"); with no bin, nothing refuses it. Renaming the binned column does not help. **Rule: any query that compares `_time` with `ago()` or `now()` begins with its own start bound.** | **observed in use, 2026-12-22**; the control's label is **confirmed**, and the rest is not in the documentation | <https://axiom.co/docs/query-data/query-editor> | "When you set the time range in APL, for example with `where _time >= ago(1d)`, the time range selector displays **Set in query**. Remove the time filter to use the selector again." The page does not say what range a query with an end and no start runs over, and no page read gives the refusal's wording. The validator here refuses such a query in a view, a monitor or a chart (rule `time-bound`; see [The files](#the-files)). |
+| A14 | The editor allows 11,000 buckets a query, so a chart binned by the minute fails once the dashboard's range passes about a week: 11,000 minutes is 7 days, 15 hours and 20 minutes. Bin by the hour, or bound the query's range. | the limit: **observed in use, 2026-12-22**, in the refusal A13 quotes; the chart case: **by arithmetic from that limit, not observed**; **not confirmed** in the documentation as of 2026-12-22 | <https://axiom.co/docs/reference/limits>, <https://axiom.co/docs/apl/scalar-functions/rounding-functions/bin> | The limits page's table of query limits has a row "Histogram buckets: 100", does not say what that row counts, and gives no figure of 11,000. The `bin` page gives no maximum. The lines-per-minute chart of `examples/config/` is binned by the minute; its dashboard opens on one hour. |
+| A15 | A view's own time bound, read through a `union`, does not take over the reading query's range: the reader's range control stays live. | **observed in use, 2026-12-22**; the documentation is silent | <https://axiom.co/docs/query-data/views>, <https://axiom.co/docs/apl/tabular-operators/union-operator> | Neither page speaks of a time range. The views page says only: "You can reference views in queries, dashboards, and monitors in the same way you reference datasets." |
 
 ## Lessons: Cloudflare Logpush
 
@@ -293,15 +304,37 @@ time zone, tokens).
 Account configuration gets a repository of its own, not a corner of a service's repository,
 because configuration for several services belongs to none of them.
 
+A view tried by hand before it goes into `views.json` is easy to make as the wrong thing. A
+view is made under **Views**, **New view**, and the last step there is **Create view**
+(confirmed: <https://axiom.co/docs/query-data/views>, read 2026-12-22). The query editor's
+**Save** makes a saved query instead (confirmed:
+<https://axiom.co/docs/query-data/save-export-query>, read 2026-12-22: "A saved query only
+includes the APL query itself, not the query results"), and nothing reads a saved query as a
+view (observed in use, 2026-12-22; the documentation does not say). A view's output must
+contain `_time` (observed in use, 2026-12-22; the views page does not mention it). Both
+example views project it.
+
 ## The alerts, few and broad
 
 - **Silence.** The quietest source's line count over the window, under half of what is
   expected of it, with "alert on no data" on. A source that stops entirely and a source that
   slows to a trickle are the same alert.
 - **Errors.** Any error-level line, or a failed invocation that carries a line of yours, with
-  readable columns projected so the email is not a blob.
+  readable columns projected so the email is not a blob. The line of yours is the point. The
+  worked case (observed in use, 2026-12-22): a scheduled handler's invocation can end
+  "canceled", with no line, beside a normal one for the same scheduled time, when the
+  platform refuses a repeat delivery. A rule that counts failed invocations by outcome alone
+  pages on every such repeat. Require a line of yours, as this rule does, or pair outcomes by
+  scheduled time.
 - **One threshold** on the number your service promises.
 - **One email notifier** to a team mailbox.
+
+Records about the same moment can land minutes apart, in separate batches (observed in use,
+2026-12-22). A rule that compares two of them therefore judges a moment only after it has
+settled: it reads no later than some minutes ago. If one of the pair is still missing then,
+the rule alerts. It fails towards alerting, because a pair that never completes is what the
+rule is for. The end of time such a rule names is the query of A13, so it begins with a
+start.
 
 The fast path depends on neither Cloudflare nor Axiom: a heartbeat the source itself sends
 to a separate service, and status checks from outside. A "no lines" alert rides the same pipe
@@ -324,10 +357,20 @@ has never fired in a test is unknown, not green.**
   for one evaluation and put it back.
 - Write down the date, who ran it, and how long the alert took to arrive.
 
-Where this came from: a drill found a silence monitor that could never fire, because its
-query returned several columns and the threshold was judged on one of them (A4). A second
-monitor was written on lines that never reach the export at all (L4.4). Both looked green for
-as long as nobody tested them.
+**A query is proven before the first apply that carries it.** The simulated APIs prove the
+scripts, not the queries. Run each query in the vendor's editor twice: with a control that
+should return rows, and with one that should return none. Record the date beside the drill's.
+
+**A check binned by the clock has a partial bin at each end**, and a minimum taken over them
+reads low (observed in use, 2026-12-22). Drop the partial bins, and list the quietest whole
+bins with their times, not one lowest number.
+
+Where this came from: a drill found a silence monitor that could never fire. Its query
+returned several columns, and the monitor behaved as though the threshold were judged on one
+of them. That account is observed in use and not confirmed: the documentation says any
+numeric value in the table is judged (A4). On either reading the repair was the same, one
+number. A second monitor was written on lines that never reach the export at all (L4.4). Both
+looked green for as long as nobody tested them.
 
 ## The files
 
@@ -354,9 +397,18 @@ several sources cost one monitor (A3).
 
 **What the Axiom validator checks, offline:** the files parse; names are unique; every chart
 has a layout entry and the reverse; every monitor names a notifier that exists and has exactly one query, written or generated;
+no view, monitor or chart query compares `_time`, or a column binned from it, with `ago()` or
+`now()` unless its first `where` gives `_time` a start (A13);
 no email address, token prefix or long hex string is
 anywhere in the directory; the dashboard passes Axiom's published JSON schema (with the one
 field of A10 taken out first).
+
+The time rule refuses and never rewrites a query. It reads the text of a query and does not
+run it. A start counts when the first `where` holds `_time >` or `_time >=` something, the
+same turned round, or `_time between (...)`, joined to the rest by `and` alone; a start under
+an `or` or a `not`, inside a function call, or in a later `where` is refused. A column
+counts as binned from `_time` when the query names it from `bin()` or `bin_auto()`; a column
+renamed from `_time` any other way is not followed.
 
 **What plan and apply do.** `plan` lists each object as create, update (naming the fields
 that differ, never their values) or unchanged, then the unmanaged ones. `apply` works in a
@@ -543,6 +595,18 @@ scripts/logpush-apply.sh apply --config examples/config
 Every `apply` script runs its validator first and stops on a finding, before it asks for
 anything.
 
+**Before any apply, read the plan against the lines you expect** from the change in hand. An
+unexpected line means an earlier change was committed and never applied. Its queries are
+proven (see [Drills](#drills)) before this apply carries them.
+
+**A new view needs a token that may query it.** Under each view a plan would create, the
+Axiom plan prints a `note` line: the token needs query access to that view before anything
+that reads it can be updated, and a token's access is set when the token is made (A9). An
+apply prints no such line.
+
+**An apply is not atomic.** It makes its calls one at a time, in the fixed order. A refused
+call stops it and leaves the earlier calls applied; the next plan shows what remains.
+
 | Path | What it is |
 | --- | --- |
 | `scripts/*-validate.sh` | Check the files offline. Open no connection, need no secret. |
@@ -574,6 +638,18 @@ given, the account id included. In the files, the alert address is written
 A Logpush ingest token is read only by an `apply`. Give it to that one command and no
 other, from your credential manager, without putting it in your shell's history.
 
+**Rotating the management token** is six steps, in this order:
+
+1. Make the new token at the vendor. Its access is set now and cannot be changed later (A9).
+2. Store it in your credential manager.
+3. Prove it by use: run a `plan` with it.
+4. Prove its limits: make one request it must be refused, and see the refusal.
+5. Revoke the old token.
+6. Prove the old token is refused: make one request with it, and see the refusal.
+
+The old token is revoked only after the new one has been proven both ways, and the rotation
+is finished only when the old one has been seen to fail.
+
 ## Tests
 
 ```sh
@@ -588,6 +664,12 @@ no secret is in any output line, and that nothing is ever deleted.
 
 A test that cannot fail proves nothing, so the safeguards have negative controls in the same
 run: each switches one safeguard off and requires the matching check to fail.
+
+## Releases
+
+A release is a signed tag, with notes taken from `CHANGELOG.md`. Releases are immutable: a
+tag is never moved, and a release is never edited or replaced. A wrong release takes the
+next version.
 
 ## Licence
 

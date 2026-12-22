@@ -189,6 +189,9 @@ class Notifiers(Kind):
 
 class Views(Kind):
     name = "view"
+    # A token's dataset and view access is set when the token is made (README, A9).
+    plan_note = ("new; the token needs query access to this view before anything that "
+                 "reads it can be updated, and a token's access is set when the token is made")
 
     def desired(self, ctx):
         return _read(ctx.config, "axiom/views.json")
@@ -292,6 +295,155 @@ class Dashboard(Kind):
 KINDS = (Datasets(), Notifiers(), Views(), Monitors(), Dashboard())
 
 
+# --- the time-bound rule ------------------------------------------------------
+#
+# A query that names an end of time and no start runs over all time: the range
+# chosen in the editor or on the dashboard is ignored (README, A13). So a query
+# that compares _time, or a column binned from it, with ago() or now() must give
+# _time a start in its first where. The rule only refuses. It never rewrites a
+# query, and where it cannot tell it refuses.
+
+_BRACKET_NAME = re.compile(r"""\[\s*(['"])(\w+)\1\s*\]""")
+_STRING = re.compile(r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""")
+_COMMENT = re.compile(r"//[^\n]*")
+_JOINER = re.compile(r"\b(?:and|or)\b")
+_BINNED = re.compile(r"\b(\w+)\s*=\s*bin(?:_auto)?\s*\(\s*_time\b")
+_COMPARISON = re.compile(r"(?<![<>=!])(==|!=|<=|>=|<|>)(?![=>])")
+_CLOCK = re.compile(r"\b(?:ago|now)\s*\(")
+_WHERE = re.compile(r"\s*where\b")
+_UNSURE = re.compile(r"\b(?:or|not)\b")
+_LAST_WORD = re.compile(r"(\w+)\s*\Z")
+_OPENING, _CLOSING = "([{", ")]}"
+
+
+def _plain_query(query):
+    """The query with bracketed plain names bared, and strings and comments emptied."""
+    query = _BRACKET_NAME.sub(lambda found: found.group(2), query)
+    return _COMMENT.sub("", _STRING.sub('""', query))
+
+
+def _stages(text):
+    """(start, end) of each stage of the pipeline: the text between top-level pipes."""
+    spans, depth, start = [], 0, 0
+    for index, char in enumerate(text):
+        if char in _OPENING:
+            depth += 1
+        elif char in _CLOSING:
+            depth -= 1
+        elif char == "|" and depth == 0:
+            spans.append((start, index))
+            start = index + 1
+    return spans + [(start, len(text))]
+
+
+def _operand(text, index, step):
+    """One side of a comparison, read from `index` leftwards (-1) or rightwards (1).
+
+    It ends at a comma or a pipe outside brackets, or at the bracket that
+    encloses the comparison. `text` has its and/or already turned into commas.
+    """
+    deeper, shallower = (_OPENING, _CLOSING) if step > 0 else (_CLOSING, _OPENING)
+    depth, end = 0, index
+    while 0 <= end < len(text):
+        char = text[end]
+        if char in deeper:
+            depth += 1
+        elif char in shallower:
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and char in ",|":
+            break
+        end += step
+    return text[index:end] if step > 0 else text[end + 1:index + 1]
+
+
+def _level_text(stage, opened):
+    """The text of one bracket group (or of the whole stage, opened=-1), nested groups emptied."""
+    depth, kept = 0, []
+    for char in stage[opened + 1:]:
+        if char in _OPENING:
+            depth += 1
+        elif char in _CLOSING:
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0:
+            kept.append(char)
+    return "".join(kept)
+
+
+def _holds_for_every_row(stage, offset):
+    """True when the condition at `offset` in a where stage is one every row must meet.
+
+    That is so when it is joined to the rest by `and` alone, at its own level
+    and at each level around it, and every bracket around it only groups. A
+    bracket that follows a name is a function call, and a comparison inside
+    one is an argument, not a condition of the where.
+    """
+    open_at = []
+    for index, char in enumerate(stage[:offset]):
+        if char in _OPENING:
+            open_at.append(index)
+        elif char in _CLOSING and open_at:
+            open_at.pop()
+    for index in open_at:
+        word = _LAST_WORD.search(stage[:index])
+        if stage[index] != "(" or (word and word.group(1) not in ("where", "and")):
+            return False
+    return not any(_UNSURE.search(_level_text(stage, index)) for index in [-1] + open_at)
+
+
+def time_bound_problem(query):
+    """Why a query's reach back in time is unbounded, or None when it is not.
+
+    None means either that the query never compares a time column with ago()
+    or now(), or that its first where gives _time a start: `_time >` or
+    `_time >=` something, the same turned round, or `_time between (...)`, as
+    a condition joined to the rest by `and` alone. A start under an `or` or a
+    `not`, or inside a function call, is not read as a start.
+    """
+    text = _plain_query(query)
+    columns = "(?:%s)" % "|".join(
+        sorted(set(["_time"] + [re.escape(name) for name in _BINNED.findall(text)])))
+    time_column = re.compile(r"\b%s\b" % columns)
+    between = re.compile(r"\b(%s)\s*(!?)between\s*\(" % columns)
+    sides = _JOINER.sub(lambda found: "," * len(found.group()), text)
+
+    first_where = next(((start, end) for start, end in _stages(text)
+                        if _WHERE.match(text, start, end)), None)
+
+    def conditions_the_first_where(offset):
+        if first_where is None or not first_where[0] <= offset < first_where[1]:
+            return False
+        return _holds_for_every_row(text[first_where[0]:first_where[1]],
+                                    offset - first_where[0])
+
+    compared = started = False
+    for found in _COMPARISON.finditer(text):
+        left = _operand(sides, found.start() - 1, -1)
+        right = _operand(sides, found.end(), 1)
+        both = left + " " + right
+        if time_column.search(both) and _CLOCK.search(both):
+            compared = True
+        left = _WHERE.sub("", left, count=1).strip(" \t\r\n(")
+        gives_start = ((found.group(1) in (">", ">=") and left == "_time")
+                       or (found.group(1) in ("<", "<=") and right.strip() == "_time"))
+        if gives_start and conditions_the_first_where(found.start()):
+            started = True
+    for found in between.finditer(text):
+        if _CLOCK.search(_operand(text, found.end(), 1)):
+            compared = True
+        if (found.group(1) == "_time" and not found.group(2)
+                and conditions_the_first_where(found.start())):
+            started = True
+    if compared and not started:
+        return ("compares _time, or a column binned from it, with ago() or now(), and its "
+                "first where gives _time no start, so it would run over all time; begin the "
+                "query with a start, such as: where _time >= ago(1h)")
+    return None
+
+
 # --- offline validation ------------------------------------------------------
 
 def _schema_view(document):
@@ -307,6 +459,12 @@ def _schema_view(document):
         if isinstance(options, dict):
             options.pop("aggChartOpts", None)
     return document
+
+
+def _check_time_bound(query, label, what, findings):
+    problem = time_bound_problem(query) if isinstance(query, str) else None
+    if problem:
+        findings.add("time-bound", label, "%s %s" % (what, problem))
 
 
 def validate(config, findings):
@@ -326,6 +484,11 @@ def validate(config, findings):
         if "datasets" in lists and isinstance(sources, dict) and sources.get("dataset") not in [
                 item["name"] for item in lists["datasets"]]:
             findings.add("sources", "sources.json", "dataset is not one datasets.json declares")
+
+    for kind, what in (("views", "view"), ("monitors", "monitor")):
+        for item in lists.get(kind, []):
+            _check_time_bound(item.get("aplQuery"), "axiom/%s.json" % kind,
+                              "%s %s" % (what, item["name"]), findings)
 
     notifier_names = set(item["name"] for item in lists.get("notifiers", []))
     for monitor in lists.get("monitors", []):
@@ -368,6 +531,11 @@ def validate(config, findings):
     for layout_id in layout_ids:
         if layout_id not in chart_ids:
             findings.add("chart-layout", label, "layout entry %s has no chart" % layout_id)
+
+    for chart in charts:
+        query = chart.get("query") if isinstance(chart, dict) else None
+        if isinstance(query, dict):
+            _check_time_bound(query.get("apl"), label, "chart %s" % chart.get("id"), findings)
 
     with open(SCHEMA_FILE, encoding="utf-8") as handle:
         published = json.load(handle)

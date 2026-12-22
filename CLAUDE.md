@@ -44,7 +44,7 @@ The real commands, exactly as CI runs them:
   `scripts/datadog-validate.sh --config examples/config` and
   `scripts/logpush-validate.sh --config examples/config` — offline; each prints one `ok`
   line and exits 0, or one `FAIL` line per finding and exits 1
-- tests: `python3 -m unittest discover -s tests -v` — 205 tests as of 2026-12-22, run
+- tests: `python3 -m unittest discover -s tests -v` — 212 tests as of 2026-12-22, run
   against the simulated APIs; the negative controls are tests in the same run
 - **There is no build, no type checker and no linter.** No criterion ever names one.
 - **A failed gate is not rerun without the human's word.** If your own new code is the
@@ -59,7 +59,8 @@ The real commands, exactly as CI runs them:
   refuses plain http except to the same machine, and follows no redirect.
 - `scripts/lib/backend_axiom.py` — **core.** Everything specific to Axiom: paths, the fields
   the comparison ignores (`ECHOED`, those and only those), the generated silence query, and
-  the Axiom validation rules. A second service is a second `backend_<name>.py`, and nothing
+  the Axiom validation rules, among them the time-bound rule (`time_bound_problem`), which
+  refuses and never rewrites a query. A second service is a second `backend_<name>.py`, and nothing
   else in `scripts/lib/` changes for it.
 - `scripts/lib/backend_datadog.py` — **core.** The same for Datadog: the managed mark that
   is its identity, its `ECHOED` fields, the generated silence monitors, its rules.

@@ -69,6 +69,25 @@ class PlanApply(WithSimulatedApi):
         self.assertIn("plan: 7 create, 0 update, 0 unchanged, 0 unmanaged", out)
         self.assertEqual(self.server.sent("POST", "PUT", "DELETE", "PATCH"), [])
 
+    def test_a_plan_that_would_create_a_view_says_the_token_needs_access_to_it(self):
+        lines = self.plan().splitlines()
+        notes = [line for line in lines if line.startswith("note ")]
+        self.assertEqual(len(notes), 1, lines)
+        self.assertTrue(notes[0].startswith(
+            "note      view service-problems: new; the token needs query access to this view"),
+            notes[0])
+        self.assertEqual(lines.index(notes[0]), lines.index("create    view service-problems") + 1)
+
+    def test_the_note_is_absent_when_no_view_would_be_created(self):
+        applied = self.apply()
+        self.assertNotIn("note ", applied)  # an apply prints what it did, not the note
+        self.assertNotIn("note ", self.plan())
+        with ConfigCopy() as config:  # a view that only changes is no new view
+            config.change("axiom/views.json", lambda d: d[0].update(description="Changed."))
+            out = self.plan(config=config.path)
+        self.assertIn("update    view service-problems: description", out)
+        self.assertNotIn("note ", out)
+
     def test_apply_calls_in_order_dataset_notifier_views_monitors_dashboard(self):
         self.apply()
         self.assertEqual(self.server.sent("POST", "PUT"), [

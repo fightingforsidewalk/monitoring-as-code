@@ -27,6 +27,9 @@ configuration for several services belongs to none of them.
    delete the directory of any service you do not use (`axiom/`, `datadog/`, `logpush/`).
    Keep every name neutral and every secret out: an alert address is written
    `{{ALERT_ADDRESS}}`, an ingest token is only ever the *name* of an environment variable.
+   If you try an Axiom view by hand before writing it into `views.json`: a view is made
+   under **Views**, **New view**, and its output must contain `_time`. The editor's **Save**
+   makes a saved query, which nothing reads as a view (README, The approach).
 4. **Run the validators** for the services you use. Each must print one `ok` line.
 
    ```sh

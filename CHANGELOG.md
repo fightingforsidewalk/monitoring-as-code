@@ -4,6 +4,39 @@ What changed, newest first. A project that has copied `scripts/` and `tests/` re
 between its tag and the new one (see `ADOPT.md`). Entries that touch what a comparison
 ignores, or how a secret is read, are marked **read the diff**.
 
+## 0.3.0, 2026-12-22
+
+- **A config that passed may now fail.** The Axiom validator has a new rule, `time-bound`: it
+  refuses a view, monitor or chart query that compares `_time`, or a column binned from it,
+  with `ago()` or `now()`, unless the query's first `where` gives `_time` a start. Such a
+  query runs over all time, whatever range is chosen (lesson A13, new). The rule refuses and
+  never rewrites a query; a start under an `or` or a `not`, inside a function call, or in a
+  later `where` is refused too. To fix a finding, begin the query with a start, such as
+  `where _time >= ago(1h)`. Both shipped examples pass unchanged.
+- An Axiom plan prints a `note` line under each view it would create: the token needs query
+  access to that view before anything that reads it can be updated, and a token's access is
+  set when the token is made (lesson A9). The engine gained one generic field for this,
+  `plan_note` on a kind; an apply prints no such line, and no other backend sets it.
+- Lessons, Axiom: three new rows, each marked observed in use, 2026-12-22, beside what the
+  documentation says. A13: an end of time with no start. A14: 11,000 buckets a query, so a
+  chart binned by the minute fails past about a week (the limit observed, the chart case by
+  arithmetic). A15: a view's own time bound, read through a `union`, leaves the reader's
+  range control live.
+- Row A9: the monitor update is now observed in use, with the answers seen (400, not 403; a
+  view the token may not query reads as not found), and the tokens page is quoted: a token's
+  privileges cannot be changed after it is made. Row A8: the monitor half is now confirmed,
+  from the monitor pages as they read on 2026-12-22.
+- The README says: how a view is made by hand, and that its output must contain `_time`
+  (also in `ADOPT.md`); that the simulated APIs prove the scripts and not the queries, so
+  each query is run in the vendor's editor with two controls before its first apply; to read
+  a plan against the lines you expect; that an apply is not atomic; the worked case behind
+  the errors alert; that a rule comparing two records waits for the moment to settle; that a
+  check binned by the clock drops its partial bins; and the order for rotating the
+  management token.
+- Drills, "Where this came from", now agrees with row A4: the account of the monitor that
+  could never fire is observed, not confirmed.
+- Releases are immutable: a wrong release takes the next version.
+
 ## 0.2.0, 2026-12-22
 
 - Added `scripts/logpush-apply.sh rekey JOB`: it sends one managed job's destination again,

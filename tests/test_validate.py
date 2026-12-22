@@ -8,7 +8,72 @@ stored in this repository.
 import os
 import unittest
 
-from helpers import ADDRESS, EXAMPLE, ConfigCopy, run_validator
+from helpers import ADDRESS, EXAMPLE, ROOT, ConfigCopy, run_validator
+
+import backend_axiom
+
+EXAMPLES = (EXAMPLE, os.path.join(ROOT, "examples", "daily-checker"))
+
+# Queries that compare a time column with ago() or now() and give _time no
+# start that every row must meet. The rule must refuse each.
+UNBOUNDED = [
+    ("an end and no start", "['d'] | where _time < ago(5m)"),
+    ("an end from now(), then a bin",
+     "['d'] | where _time <= now() - 5m | summarize count() by bin(_time, 1m)"),
+    ("the binned column, unnamed",
+     "['d'] | summarize c = count() by bin(_time, 1m) | where _time < ago(5m)"),
+    ("the binned column, renamed",
+     "['d'] | summarize c = count() by t = bin(_time, 1m) | where t < ago(5m)"),
+    ("the binned column, renamed in brackets, from bin_auto",
+     "['d'] | summarize c = count() by ['t'] = bin_auto(_time) | where ['t'] < ago(5m)"),
+    ("_time written in brackets", "['d'] | where ['_time'] < ago(5m)"),
+    ("the end turned round", "['d'] | where ago(5m) > _time"),
+    ("a start under an or", "['d'] | where _time > ago(1h) or level == \"error\""),
+    ("a start under a bracketed or",
+     "['d'] | where (_time > ago(1h) or level == \"error\") and _time < now()"),
+    ("a start under a not", "['d'] | where not(_time > ago(1h)) and _time < now()"),
+    ("an age, which is an end", "['d'] | where now() - _time > 1h"),
+    ("an equality", "['d'] | where _time == now()"),
+    ("a negated between", "['d'] | where _time !between (ago(1h) .. now())"),
+    ("a start in the second where, not the first",
+     "['d'] | where level == \"error\" | where _time > ago(1h)"),
+    ("a start inside a function call",
+     "['d'] | where iff(_time > ago(1h), true, true) and _time < now()"),
+    ("a comparison in an extend, with no where", "['d'] | extend late = _time < ago(5m)"),
+    ("a comparison in a countif", "['d'] | summarize countif(_time < ago(5m))"),
+    ("an end inside a union's branch", "union (['a'] | where _time < ago(5m)), ['b']"),
+    ("now() inside another function's arguments",
+     "['d'] | where _time < datetime_add('minute', -5, now())"),
+    ("a start that is only in a comment",
+     "['d']\n| where _time < ago(5m) // where _time >= ago(1h)"),
+    ("a start that is only in a string",
+     "['d'] | where message == \"_time >= ago(1h)\" and _time < ago(5m)"),
+]
+
+# Queries the rule must accept: no such comparison at all, or a start first.
+BOUNDED = [
+    ("no time comparison", "['d'] | where level == \"error\""),
+    ("a bin and no comparison", "['d'] | summarize count() by bin(_time, 1m), source"),
+    ("arg_max over _time", "['d'] | summarize arg_max(_time, level) by source"),
+    ("a start and an end", "['d'] | where _time >= ago(1h) and _time < ago(5m)"),
+    ("a start alone", "['d'] | where _time > ago(1h)"),
+    ("the start turned round", "['d'] | where ago(1h) <= _time and _time < now()"),
+    ("each side in brackets", "['d'] | where (_time >= ago(1h)) and (_time < ago(5m))"),
+    ("a between", "['d'] | where _time between (ago(1h) .. ago(5m))"),
+    ("a start, then an end on the renamed bin",
+     "['d'] | where ['_time'] >= ago(1d) | summarize c = count() by t = bin(_time, 1m) "
+     "| where t < ago(5m)"),
+    ("a fixed start", "['d'] | where _time >= datetime(2026-01-01) and _time < now()"),
+    ("a start in the first where, after an extend",
+     "['d'] | extend x = 1 | where _time >= ago(1h) and level == \"error\" "
+     "| where _time < ago(5m)"),
+    ("a start beside a bracketed or",
+     "['d'] | where _time >= ago(1h) and (level == \"error\" or level == \"warn\") "
+     "| where _time < ago(5m)"),
+    ("an end that is only in a string", "['d'] | where message == \"_time < ago(5m)\""),
+]
+
+NO_START = "['service-logs'] | where _time < ago(5m) | project _time, source, level, message"
 
 
 def _remove(config, name):
@@ -77,6 +142,14 @@ BROKEN = [
      lambda c: c.change("sources.json", lambda d: d.update(windowMinutes=0))),
     ("the sources name a dataset that is not declared", "sources",
      lambda c: c.change("sources.json", lambda d: d.update(dataset="another-dataset"))),
+    ("a view's query names an end of time and no start", "time-bound",
+     lambda c: c.change("axiom/views.json", lambda d: d[0].update(aplQuery=NO_START))),
+    ("a monitor's query names an end of time and no start", "time-bound",
+     lambda c: c.change("axiom/monitors.json", lambda d: d[1].update(aplQuery=NO_START))),
+    ("a chart's query names an end on a renamed bin and no start", "time-bound",
+     lambda c: c.change("axiom/dashboard.json", lambda d: d["charts"][0]["query"].update(
+         apl="['service-logs'] | summarize count() by minute = bin(_time, 1m) "
+             "| where minute < ago(5m)"))),
     ("an email address in a file", "no-email",
      lambda c: c.change("axiom/notifiers.json",
                         lambda d: d[0]["properties"]["email"].update(emails=[ADDRESS]))),
@@ -104,7 +177,7 @@ BROKEN = [
 ]
 
 RULES = ("parse", "shape", "unique-names", "chart-layout", "monitor-notifier", "monitor-query",
-         "sources", "no-email", "no-token", "no-long-hex", "dashboard-schema")
+         "sources", "time-bound", "no-email", "no-token", "no-long-hex", "dashboard-schema")
 
 
 class Validator(unittest.TestCase):
@@ -140,6 +213,43 @@ class Validator(unittest.TestCase):
                 queryOptions={"aggChartOpts": "{\"legend\": true}", "timeSeriesVariant": "line"}))
             code, out = run_validator(config.path)
         self.assertEqual(code, 0, out)
+
+    def test_the_time_bound_rule_refuses_each_unbounded_form(self):
+        for what, query in UNBOUNDED:
+            with self.subTest(what):
+                self.assertIsNotNone(backend_axiom.time_bound_problem(query))
+
+    def test_the_time_bound_rule_accepts_each_bounded_form(self):
+        for what, query in BOUNDED:
+            with self.subTest(what):
+                self.assertIsNone(backend_axiom.time_bound_problem(query))
+
+    def test_a_bounded_query_passes_the_validator_in_a_view_a_monitor_and_a_chart(self):
+        bounded = NO_START.replace("where ", "where _time >= ago(1h) and ")
+        with ConfigCopy() as config:
+            config.change("axiom/views.json", lambda d: d[0].update(aplQuery=bounded))
+            config.change("axiom/monitors.json", lambda d: d[1].update(aplQuery=bounded))
+            config.change("axiom/dashboard.json", lambda d: d["charts"][0]["query"].update(
+                apl="['service-logs'] | where _time >= ago(1d) "
+                    "| summarize count() by minute = bin(_time, 1m) | where minute < ago(5m)"))
+            code, out = run_validator(config.path)
+        self.assertEqual(code, 0, out)
+
+    def test_the_time_bound_finding_names_the_object_and_changes_no_file(self):
+        with ConfigCopy() as config:
+            config.change("axiom/views.json", lambda d: d[0].update(aplQuery=NO_START))
+            before = config.read("axiom/views.json")
+            code, out = run_validator(config.path)
+            after = config.read("axiom/views.json")
+        self.assertEqual(code, 1, out)
+        self.assertIn("FAIL time-bound: axiom/views.json: view service-problems compares", out)
+        self.assertEqual(before, after)
+
+    def test_every_shipped_example_passes_the_axiom_validator(self):
+        for config in EXAMPLES:
+            with self.subTest(os.path.basename(config)):
+                code, out = run_validator(config)
+                self.assertEqual(code, 0, out)
 
     def test_a_finding_never_repeats_what_it_found(self):
         hex_string = "ab12cd34" * 4

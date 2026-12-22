@@ -45,6 +45,7 @@ class Kind:
 
     name = ""  # singular, as printed: "monitor"
     create_only = False  # True: an existing object is never compared or updated
+    plan_note = ""  # printed by a plan under each object of this kind it would create
 
     def desired(self, ctx):
         """The objects the files declare, each a dict with a "name"."""
@@ -159,6 +160,8 @@ def run(backend, mode, api, ctx, out):
                 counts["create"] += 1
                 if mode == "plan":
                     out("create    %s %s" % (kind.name, name))
+                    if kind.plan_note:
+                        out("note      %s %s: %s" % (kind.name, name, kind.plan_note))
                 else:
                     made = kind.create(api, kind.body(item, ctx))
                     ids[item["name"]] = kind.live_id(made)
