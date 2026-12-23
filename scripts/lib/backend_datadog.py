@@ -2,7 +2,7 @@
 
 Files, under the --config directory:
   sources.json              each source and the lines expected per window
-  datadog/site.json         which Datadog site the organisation is on
+  datadog/site.json         which Datadog site the organization is on
   datadog/notify.json       the notification handle, with a placeholder for the address
   datadog/pipelines.json    list of log pipelines
   datadog/monitors.json     list of monitors
@@ -15,7 +15,7 @@ is never matched, so never changed; it is listed as unmanaged.
 
 Paths, fields and headers follow Datadog's API reference
 (https://docs.datadoghq.com/api/latest/), read 2026-12-22. Nothing here has
-been run against a live Datadog organisation.
+been run against a live Datadog organization.
 """
 
 import copy

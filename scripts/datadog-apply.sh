@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare the Datadog files with the live organisation, and create or update
+# Compare the Datadog files with the live organization, and create or update
 # whatever differs. Nothing is ever deleted, and an object that does not carry
 # the managed mark is never changed.
 #

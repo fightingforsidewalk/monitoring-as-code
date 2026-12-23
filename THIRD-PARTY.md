@@ -13,11 +13,11 @@ validator can check a dashboard without opening a connection.
   stored copy of the schema, so the published address is where the file is taken from.
 - **Fetched:** 2026-12-22. Compared again the same day with what that address serves: byte
   for byte the same.
-- **Licence:** MIT, as that repository's `LICENSE` file reads on 2026-12-22.
+- **License:** MIT, as that repository's `LICENSE` file reads on 2026-12-22.
 - **To update it:** fetch the published address again, replace the file whole, run the
   tests, and change the date here. Do not edit the file by hand.
 
-The licence, in full:
+The license, in full:
 
 ```
 MIT License

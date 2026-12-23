@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare the Axiom files with the live organisation, and create or update
+# Compare the Axiom files with the live organization, and create or update
 # whatever differs. Nothing is ever deleted; a dataset is only ever created.
 #
 #   scripts/axiom-apply.sh plan  [--config DIR]   show what apply would do

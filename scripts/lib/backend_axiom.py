@@ -337,7 +337,7 @@ def _stages(text):
 
 
 def _operand(text, index, step):
-    """One side of a comparison, read from `index` leftwards (-1) or rightwards (1).
+    """One side of a comparison, read from `index` leftward (-1) or rightward (1).
 
     It ends at a comma or a pipe outside brackets, or at the bracket that
     encloses the comparison. `text` has its and/or already turned into commas.

@@ -28,7 +28,7 @@ recorded (see [Drills](#drills)).
 - [The files](#the-files) · [Logpush](#logpush) · [Datadog](#datadog) ·
   [A second example: a daily checker](#a-second-example-a-daily-checker)
 - [Running it](#running-it) · [Secrets](#secrets) · [Tests](#tests) ·
-  [Releases](#releases) · [Licence](#licence)
+  [Releases](#releases) · [License](#license)
 
 To take this into a repository of your own, read [ADOPT.md](ADOPT.md).
 
@@ -43,7 +43,7 @@ different, the row gives both. All rows were checked on 2026-12-22.
 | # | Lesson | Status | Page | What the page says |
 | --- | --- | --- | --- | --- |
 | A1 | A match monitor's query may use only a few operators: no `summarize`, no `mv-expand`. | **changed**: the list is longer than five | <https://axiom.co/docs/monitor-data/match-monitors> | Thirteen tabular operators are allowed: `extend`, `extend-valid`, `lookup`, `parse`, `parse-kv`, `project`, `project-away`, `project-keep`, `project-rename`, `project-reorder`, `redact`, `union`, `where`. "Don't use aggregations in your query." A match monitor runs every minute and reports up to nine matching events per run. |
-| A2 | `mv-expand` takes no alias. | **confirmed** by the syntax, not in words | <https://axiom.co/docs/apl/tabular-operators/mv-expand> | The syntax is `mv-expand [kind=bag\|array] [with_itemindex=IndexFieldName] FieldName [to typeof(Typename)] [, ...] [limit Rowlimit]`. There is no `Name = FieldName` form; rename afterwards with `extend` or `project`. |
+| A2 | `mv-expand` takes no alias. | **confirmed** by the syntax, not in words | <https://axiom.co/docs/apl/tabular-operators/mv-expand> | The syntax is `mv-expand [kind=bag\|array] [with_itemindex=IndexFieldName] FieldName [to typeof(Typename)] [, ...] [limit Rowlimit]`. There is no `Name = FieldName` form; rename afterward with `extend` or `project`. |
 | A3 | The free plan allows three monitors, so fold several sources into one monitor (`countif` per source, then the minimum) and do not spend one each. | **confirmed** | <https://axiom.co/docs/reference/limits> | Monitors: 3 on the Personal plan, 500 (a soft limit) on Axiom Cloud. |
 | A4 | A threshold monitor on a one-row, several-column table judges the first column only. | **not confirmed** in the documentation as of 2026-12-22; the page says otherwise | <https://axiom.co/docs/monitor-data/threshold-monitors> | "If your query returns a table, the monitor enters the alert state if any numeric values in the table cross the threshold." Either reading leads to the same rule: **produce one number**. The generated silence query here ends in one row with one column. |
 | A5 | In APL a not-equal test on a missing field is true, so guard optional fields with `isnotempty()`. | **confirmed** | <https://axiom.co/docs/apl/data-types/null-values>, <https://axiom.co/docs/apl/scalar-functions/string-functions/isnotempty> | "Applying the inequality operator to a null value and a non-null value yields `bool(true)`." `isnotempty` "returns true if the argument isn't an empty string and isn't null". |
@@ -82,7 +82,7 @@ Checked on 2026-12-22. Each Cloudflare page gives its own last-modified date, sh
 These come from one 14-day trial of Datadog as a second log destination beside Axiom, fed by
 one Cloudflare Logpush job. Each point keeps its own mark: **observed**, **read**,
 **inferred** or **not done**, with its date. Sections 4 and 5 were not done: nothing in this
-README, and nothing in the Datadog backend, presents Datadog monitor or dashboard behaviour
+README, and nothing in the Datadog backend, presents Datadog monitor or dashboard behavior
 as observed. Where a point rests on a vendor page, that page was read again on 2026-12-22 and
 the result follows the point in *italics*. Datadog's pages carry no date of their own.
 
@@ -129,7 +129,7 @@ the result follows the point in *italics*. Datadog's pages carry no date of thei
   with its key, and the key itself all still exist. A full take-down is: delete the job,
   restore anything that gave up its slot and prove it with one deliberate failing request,
   revoke the vendor key, delete the stored credential, and ask the vendor to delete the trial
-  organisation's data. *Confirmed, and what is not sent while paused is never sent (C4).*
+  organization's data. *Confirmed, and what is not sent while paused is never sent (C4).*
 
 ### 2. Ingestion
 
@@ -197,7 +197,7 @@ the result follows the point in *italics*. Datadog's pages carry no date of thei
 ### 3. Keys
 
 - **L3.1** (read: Datadog's API and application keys documentation, read 2026-12-12; page
-  date not recorded) An API key can only send data in, for the whole organisation; it does
+  date not recorded) An API key can only send data in, for the whole organization; it does
   not expire and cannot be scoped. An application key, or the newer personal and service
   access tokens, read and change, and carry scopes. *Read again on 2026-12-22 at
   <https://docs.datadoghq.com/account_management/api-app-keys/>. Confirmed: API keys "are
@@ -332,7 +332,7 @@ example views project it.
 Records about the same moment can land minutes apart, in separate batches (observed in use,
 2026-12-22). A rule that compares two of them therefore judges a moment only after it has
 settled: it reads no later than some minutes ago. If one of the pair is still missing then,
-the rule alerts. It fails towards alerting, because a pair that never completes is what the
+the rule alerts. It fails toward alerting, because a pair that never completes is what the
 rule is for. The end of time such a rule names is the query of A13, so it begins with a
 start.
 
@@ -518,7 +518,7 @@ because they never delete:
    deliberate failing request that you then see arrive.
 3. Revoke the vendor's key.
 4. Delete the stored credential, wherever the key was kept.
-5. Ask the vendor to delete the data, and for a trial the trial organisation.
+5. Ask the vendor to delete the data, and for a trial the trial organization.
 
 **Limits of the Logpush scripts.** They read and write account-scoped jobs only; a zone's
 jobs are not seen, and so not counted against the limit. Because the key is never compared,
@@ -615,7 +615,7 @@ call stops it and leaves the earlier calls applied; the next plan shows what rem
 | `scripts/lib/backend_axiom.py`, `backend_datadog.py`, `backend_logpush.py` | Everything specific to one service: paths, fields, the files' rules. |
 | `scripts/lib/transport.py` | The HTTP client. It sends GET, POST and PUT; it cannot delete. |
 | `scripts/lib/checks.py`, `schema.py` | The validator's generic rules, and a JSON Schema checker. |
-| `scripts/lib/axiom-dashboard.schema.json` | Axiom's published dashboard schema (see [Licence](#licence)). |
+| `scripts/lib/axiom-dashboard.schema.json` | Axiom's published dashboard schema (see [License](#license)). |
 | `examples/config/`, `examples/daily-checker/` | Two example config directories, neutral throughout. |
 | `tests/` | The tests, run against simulated APIs on this machine. |
 
@@ -671,9 +671,9 @@ A release is a signed tag, with notes taken from `CHANGELOG.md`. Releases are im
 tag is never moved, and a release is never edited or replaced. A wrong release takes the
 next version.
 
-## Licence
+## License
 
 CC0 1.0; see `LICENSE`. **One file is not CC0:** `scripts/lib/axiom-dashboard.schema.json`
 is Axiom's published dashboard schema, kept unchanged so the validator can work offline. It
-is under the MIT licence of Axiom's documentation repository; see
+is under the MIT license of Axiom's documentation repository; see
 [THIRD-PARTY.md](THIRD-PARTY.md).

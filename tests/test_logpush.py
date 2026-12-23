@@ -175,7 +175,7 @@ def check_rekey_sends_only_the_destination(case, control=None):
         "https://api.axiom.co/v1/datasets/service-logs/ingest"
         "?header_Content-Type=application%2Fx-ndjson&timestamp-field=EventTimestampMs"
         "&header_Authorization=Bearer%20" + NEW_KEY)
-    # Afterwards the job differs in its key and in nothing else; the other job not at all.
+    # Afterward the job differs in its key and in nothing else; the other job not at all.
     wanted = copy.deepcopy(before)
     wanted[0]["destination_conf"] = wanted[0]["destination_conf"].replace(AXIOM_KEY, NEW_KEY)
     case.assertEqual(case.server.jobs, wanted)
